@@ -1,8 +1,8 @@
 # Voice PE firmware that talks to a modelship /v1/realtime pipeline. Hardware settings are from
 # esphome/home-assistant-voice-pe 26.11.0.
 #
-# This first version only listens: wake word (or centre button), send one turn, log what the server
-# heard and answered. It plays nothing.
+# So far it listens only: wake word, send one turn, log what the server heard and answered. Replies are not
+# played yet. For now the centre button plays a test tone, and the dial sets the volume.
 
 esphome:
   name: voice-pe-modelship
@@ -12,6 +12,9 @@ esphome:
     priority: -100
     then:
       - micro_wake_word.start:
+      - lambda: id(i2s_speaker).set_volume(id(volume));
+      - delay: 1s  # the DAC settles first, or the amplifier pops
+      - switch.turn_on: speaker_amp
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -71,6 +74,11 @@ voice_kit:
     md5: 964635c5bf125529dab14a2472a15401
 
 i2s_audio:
+  - id: i2s_output
+    i2s_lrclk_pin:
+      number: GPIO7
+    i2s_bclk_pin:
+      number: GPIO8
   - id: i2s_input
     i2s_lrclk_pin:
       number: GPIO14
@@ -88,6 +96,98 @@ microphone:
     i2s_mode: secondary
     i2s_audio_id: i2s_input
     channel: stereo
+
+audio_dac:
+  - platform: aic3204
+    id: aic3204_dac
+    i2c_id: internal_i2c
+
+# reply_speaker (any rate in) -> mixer (mono to stereo) -> the DAC at 48 kHz
+speaker:
+  - platform: i2s_audio
+    id: i2s_speaker
+    i2s_audio_id: i2s_output
+    i2s_dout_pin: GPIO10
+    i2s_mode: secondary
+    dac_type: external
+    channel: stereo
+    sample_rate: 48000
+    bits_per_sample: 32bit
+    buffer_duration: 100ms
+    timeout: never
+    audio_dac: aic3204_dac
+  - platform: mixer
+    id: mixing_speaker
+    output_speaker: i2s_speaker
+    num_channels: 2
+    task_stack_in_psram: true
+    source_speakers:
+      - id: reply_mixing_input
+        timeout: never
+      - id: sounds_mixing_input  # unused so far: for device sounds, and the mixer takes no fewer than two
+        timeout: never
+  - platform: resampler
+    id: reply_speaker
+    output_speaker: reply_mixing_input
+    sample_rate: 48000
+    bits_per_sample: 16
+    buffer_duration: 500ms
+
+switch:
+  - platform: gpio
+    id: speaker_amp
+    pin: GPIO47
+    restore_mode: ALWAYS_OFF
+
+globals:
+  - id: volume
+    type: float
+    restore_value: true
+    initial_value: "0.6"
+  - id: tone_sent
+    type: size_t
+    initial_value: "0"
+
+# the dial, in the stock firmware's range and steps
+sensor:
+  - platform: rotary_encoder
+    id: dial
+    pin_a: GPIO16
+    pin_b: GPIO18
+    resolution: 2
+    on_clockwise:
+      - lambda: |-
+          id(volume) = std::min(id(volume) + 0.05f, 0.85f);
+          id(i2s_speaker).set_volume(id(volume));
+          ESP_LOGI("voice", "Volume %.2f", id(volume));
+    on_anticlockwise:
+      - lambda: |-
+          id(volume) = std::max(id(volume) - 0.05f, 0.4f);
+          id(i2s_speaker).set_volume(id(volume));
+          ESP_LOGI("voice", "Volume %.2f", id(volume));
+
+# a 0.4 s tone in the format replies come in: 24 kHz mono PCM16
+script:
+  - id: test_tone
+    mode: single
+    then:
+      - lambda: |-
+          id(tone_sent) = 0;
+          id(reply_speaker).set_audio_stream_info(esphome::audio::AudioStreamInfo(16, 1, 24000));
+          id(reply_speaker).start();
+      - while:
+          condition:
+            lambda: return id(tone_sent) < 2 * 9600;
+          then:
+            - lambda: |-
+                // the speaker takes what it has room for, nothing until it has started
+                int16_t piece[240];  // 10 ms
+                const size_t first = id(tone_sent) / 2;
+                for (size_t i = 0; i < 240; i++)
+                  piece[i] = 8000 * sinf(2 * float(M_PI) * 660 * (first + i) / 24000);
+                id(tone_sent) += id(reply_speaker).play(reinterpret_cast<const uint8_t *>(piece), sizeof(piece));
+            - delay: 5ms
+      - lambda: id(reply_speaker).finish();
 
 micro_wake_word:
   id: mww
@@ -155,7 +255,17 @@ binary_sensor:
       number: GPIO0
       inverted: true
     on_press:
-      - lambda: id(voice).start();
+      - script.execute: test_tone
+  - platform: gpio
+    id: jack_plugged
+    pin: GPIO17
+    filters:
+      - delayed_on: 200ms
+      - delayed_off: 200ms
+    on_press:
+      - logger.log: "Headphones plugged in"
+    on_release:
+      - logger.log: "Headphones unplugged"
   - platform: gpio
     id: hardware_mute_switch
     pin: GPIO3

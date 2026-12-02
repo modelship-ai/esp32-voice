@@ -3,8 +3,8 @@
 Firmware that connects a Home Assistant Voice PE straight to a [modelship](https://github.com/modelship-ai/modelship)
 `/v1/realtime` pipeline.
 
-**State: trial.** It listens for one turn after "Okay Nabu" or the centre button and logs what the server heard and
-answered. It plays nothing yet.
+**State: trial.** It listens for one turn after "Okay Nabu" and logs what the server heard and answered. It does not
+play replies yet. The speaker works: the centre button plays a test tone and the dial sets the volume.
 
 ## Build and flash
 
@@ -19,7 +19,7 @@ Leave out `--device` to update over Wi-Fi.
 
 | Path | What it is |
 |---|---|
-| `voice-pe.yaml` | Voice PE hardware, wake word, lights |
+| `voice-pe.yaml` | Voice PE hardware, wake word, lights, speaker and dial |
 | `components/realtime/realtime_json.h` | Reads server events; plain C++ |
 | `components/realtime/realtime_client.*` | WebSocket connection and audio sending, on its own task; plain ESP-IDF |
 | `components/realtime/rate_converter.*` | Converts the microphone's rate to the 24 kHz the Realtime spec takes; plain C++ |
