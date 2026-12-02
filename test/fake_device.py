@@ -1,0 +1,53 @@
+"""Does what the firmware does, against a running server: a question spoken by its tts, sent as 16 kHz audio.
+Usage: python fake_device.py <host:port> (needs numpy and websockets)"""
+
+import asyncio, base64, io, json, sys, time, urllib.request, wave
+
+import numpy as np
+import websockets
+
+HOST = sys.argv[1]
+
+
+def question() -> bytes:
+    body = json.dumps({"model": "kokoro", "input": "What is the capital of France?", "response_format": "wav"}).encode()
+    request = urllib.request.Request(f"http://{HOST}/modelship/v1/audio/speech", body, {"Content-Type": "application/json"})
+    with wave.open(io.BytesIO(urllib.request.urlopen(request, timeout=60).read())) as wav:
+        pcm = np.frombuffer(wav.readframes(wav.getnframes()), np.int16).astype(np.float32)
+        rate = wav.getframerate()
+    samples = int(len(pcm) * 16000 / rate)
+    resampled = np.interp(np.arange(samples) * rate / 16000, np.arange(len(pcm)), pcm).astype(np.int16)
+    return resampled.tobytes() + bytes(2 * 16000 * 2)  # then 2 s of silence
+
+
+async def main():
+    audio = question()
+    async with websockets.connect(f"ws://{HOST}/modelship/v1/realtime?model=assistant", max_size=None) as ws:
+        await ws.send(json.dumps({"type": "session.update", "session": {"type": "realtime",
+            "audio": {"input": {"format": {"type": "audio/pcm", "rate": 16000}}}}}))
+
+        async def send():
+            for start in range(0, len(audio), 1280):
+                chunk = base64.b64encode(audio[start : start + 1280]).decode()
+                await ws.send(json.dumps({"type": "input_audio_buffer.append", "audio": chunk}))
+                await asyncio.sleep(0.04)
+
+        sender = asyncio.create_task(send())
+        stopped, first_audio, largest = 0.0, None, 0
+        while True:
+            raw = await asyncio.wait_for(ws.recv(), 60)
+            event, largest = json.loads(raw), max(largest, len(raw))
+            kind = event["type"]
+            if kind == "input_audio_buffer.speech_stopped":
+                stopped = time.monotonic()
+            if kind == "response.output_audio.delta" and first_audio is None:
+                first_audio = time.monotonic() - stopped
+            if kind.endswith(("speech_started", "speech_stopped", "transcription.completed", "transcript.done", "error", "response.done")):
+                print(kind, event.get("transcript") or event.get("error", {}).get("message", ""))
+            if kind in ("response.done", "error"):
+                break
+        sender.cancel()
+        print(f"first audio {first_audio and round(first_audio, 2)} s after speech stopped, largest message {largest} bytes")
+
+
+asyncio.run(main())
