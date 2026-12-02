@@ -1,0 +1,60 @@
+#pragma once
+
+// Reads the few string fields the device needs from a Realtime server event, without a JSON parser:
+// audio events are tens of kilobytes. Plain C++, so it can be tested on a computer.
+
+#include <cstddef>
+#include <cstring>
+
+namespace realtime {
+
+// Where the string value of the first "key" starts in msg, spaced or not; nullptr if it has none.
+// quoted_key includes its quotes, e.g. "\"type\"".
+inline const char *string_value(const char *msg, const char *quoted_key) {
+  const size_t key_len = std::strlen(quoted_key);
+  for (const char *p = std::strstr(msg, quoted_key); p != nullptr; p = std::strstr(p + 1, quoted_key)) {
+    const char *v = p + key_len;
+    while (*v == ' ')
+      v++;
+    if (*v != ':')
+      continue;  // the key's text appeared as a value
+    v++;
+    while (*v == ' ')
+      v++;
+    return *v == '"' ? v + 1 : nullptr;
+  }
+  return nullptr;
+}
+
+// Whether the string starting at value is exactly expected.
+inline bool string_is(const char *value, const char *expected) {
+  if (value == nullptr)
+    return false;
+  const size_t len = std::strlen(expected);
+  return std::strncmp(value, expected, len) == 0 && value[len] == '"';
+}
+
+// Copies the string starting at value into out (always terminated), for logging. \" and \\ are
+// unescaped and \n becomes a space; other escapes are kept as written.
+inline void copy_string(const char *value, char *out, size_t cap) {
+  size_t n = 0;
+  if (value != nullptr) {
+    for (const char *p = value; *p != '\0' && *p != '"' && n + 1 < cap; p++) {
+      if (*p == '\\' && p[1] != '\0') {
+        if (p[1] == '"' || p[1] == '\\') {
+          out[n++] = *++p;
+        } else if (p[1] == 'n') {
+          out[n++] = ' ';
+          p++;
+        } else {
+          out[n++] = *p;
+        }
+        continue;
+      }
+      out[n++] = *p;
+    }
+  }
+  out[n] = '\0';
+}
+
+}  // namespace realtime

@@ -1,0 +1,167 @@
+# Voice PE firmware that talks to a modelship /v1/realtime pipeline. Hardware settings are from
+# esphome/home-assistant-voice-pe 26.11.0.
+#
+# This first version only listens: wake word (or centre button), send one turn, log what the server
+# heard and answered. It plays nothing.
+
+esphome:
+  name: voice-pe-modelship
+  friendly_name: Voice PE modelship
+  min_version: 2026.9.0
+  on_boot:
+    priority: -100
+    then:
+      - micro_wake_word.start:
+
+esp32:
+  board: esp32-s3-devkitc-1
+  cpu_frequency: 240MHz
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    version: recommended
+    sdkconfig_options:
+      CONFIG_ESP32S3_DATA_CACHE_64KB: "y"
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+      CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB: "y"
+      CONFIG_SPIRAM_RODATA: "y"
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none  # power saving delays audio
+
+logger:
+  level: DEBUG
+
+ota:
+  - platform: esphome
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/esphome/home-assistant-voice-pe
+      ref: 26.11.0
+    components: [voice_kit]
+  - source:
+      type: local
+      path: components
+    components: [realtime]
+
+i2c:
+  - id: internal_i2c
+    sda: GPIO5
+    scl: GPIO6
+    frequency: 400kHz
+
+# the XMOS chip that processes the microphones
+voice_kit:
+  id: voice_kit_component
+  i2c_id: internal_i2c
+  reset_pin: GPIO4
+  firmware:
+    url: https://github.com/esphome/voice-kit-xmos-firmware/releases/download/v1.3.1/ffva_v1.3.1_upgrade.bin
+    version: "1.3.1"
+    md5: 964635c5bf125529dab14a2472a15401
+
+i2s_audio:
+  - id: i2s_input
+    i2s_lrclk_pin:
+      number: GPIO14
+    i2s_bclk_pin:
+      number: GPIO13
+
+microphone:
+  - platform: i2s_audio
+    id: i2s_mics
+    i2s_din_pin: GPIO15
+    adc_type: external
+    pdm: false
+    sample_rate: 16000
+    bits_per_sample: 32bit
+    i2s_mode: secondary
+    i2s_audio_id: i2s_input
+    channel: stereo
+
+micro_wake_word:
+  id: mww
+  microphone:
+    microphone: i2s_mics
+    channels: 1
+    gain_factor: 4
+  stop_after_detection: false
+  models:
+    - model: okay_nabu
+  vad:
+  on_wake_word_detected:
+    - lambda: id(voice).start();
+
+realtime:
+  id: voice
+  url: !secret realtime_url
+  microphone:
+    microphone: i2s_mics
+    channels: 0
+    bits_per_sample: 16
+  # blue: listening, yellow: thinking, red for 2 s: something failed (see the log)
+  on_state:
+    - lambda: |-
+        if (x == "idle") {
+          id(ring).turn_off().perform();
+          return;
+        }
+        auto call = id(ring).turn_on();
+        call.set_brightness(0.6f);
+        if (x == "listening") {
+          call.set_rgb(0.0f, 0.2f, 1.0f);
+        } else if (x == "thinking") {
+          call.set_rgb(1.0f, 0.6f, 0.0f);
+        } else {
+          call.set_rgb(1.0f, 0.0f, 0.0f);
+        }
+        call.perform();
+    - if:
+        condition:
+          lambda: return x == "error";
+        then:
+          - delay: 2s
+          - light.turn_off: ring
+
+power_supply:
+  - id: led_power
+    pin: GPIO45
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: ring
+    pin: GPIO21
+    chipset: WS2812
+    rgb_order: GRB
+    num_leds: 12
+    rmt_symbols: 192
+    default_transition_length: 0ms
+    power_supply: led_power
+
+binary_sensor:
+  - platform: gpio
+    id: center_button
+    pin:
+      number: GPIO0
+      inverted: true
+    on_press:
+      - lambda: id(voice).start();
+  - platform: gpio
+    id: hardware_mute_switch
+    pin: GPIO3
+    on_press:
+      - microphone.mute:
+          id: i2s_mics
+    on_release:
+      - microphone.unmute:
+          id: i2s_mics
