@@ -43,6 +43,7 @@ class RealtimeVoice : public Component {
   uint32_t deadline_{0};                   // millis() since entering the state
   uint32_t timeout_ms_{0};
   uint32_t started_ms_{0};
+  bool connected_{false};  // this turn's connection came up
 };
 
 }  // namespace esphome::realtime_voice

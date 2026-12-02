@@ -8,7 +8,8 @@ namespace esphome::realtime_voice {
 
 static const char *const TAG = "realtime";
 
-static constexpr uint32_t NO_SPEECH_MS = 8000;   // woken, but nobody spoke
+static constexpr uint32_t CONNECT_MS = 7000;     // longer than the client's own connection timeout
+static constexpr uint32_t NO_SPEECH_MS = 8000;   // connected, but nobody spoke
 static constexpr uint32_t SPEECH_MS = 35000;     // the server cuts a turn at 30 s
 static constexpr uint32_t ANSWER_MS = 30000;     // turn ended, no response.done
 
@@ -37,12 +38,13 @@ void RealtimeVoice::start() {
   if (this->state_ != State::IDLE)
     return;
   this->started_ms_ = millis();
+  this->connected_ = false;
   if (!this->client_.connect(this->url_.c_str())) {
     this->finish("could not start the connection", true);
     return;
   }
   this->mic_->start();
-  this->set_state(State::LISTENING, NO_SPEECH_MS);
+  this->set_state(State::LISTENING, CONNECT_MS);
 }
 
 void RealtimeVoice::loop() {
@@ -52,7 +54,7 @@ void RealtimeVoice::loop() {
   while (this->state_ != State::IDLE && this->client_.poll(event))
     this->handle(event);
   if (this->state_ != State::IDLE && millis() - this->deadline_ > this->timeout_ms_)
-    this->finish("timed out", this->state_ == State::THINKING);
+    this->finish("timed out", !this->connected_ || this->state_ == State::THINKING);
 }
 
 void RealtimeVoice::handle(const ::realtime::Event &event) {
@@ -60,6 +62,8 @@ void RealtimeVoice::handle(const ::realtime::Event &event) {
   switch (event.kind) {
     case EventKind::CONNECTED:
       ESP_LOGI(TAG, "Connected after %" PRIu32 " ms", millis() - this->started_ms_);
+      this->connected_ = true;
+      this->set_state(State::LISTENING, NO_SPEECH_MS);
       break;
     case EventKind::SPEECH_STARTED:
       ESP_LOGI(TAG, "Speech started");
@@ -83,7 +87,7 @@ void RealtimeVoice::handle(const ::realtime::Event &event) {
       this->finish("server error", true);
       break;
     case EventKind::DISCONNECTED:
-      this->finish("disconnected", true);
+      this->finish(this->connected_ ? "disconnected" : "could not reach the server", true);
       break;
   }
 }

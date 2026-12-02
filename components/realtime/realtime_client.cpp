@@ -49,7 +49,7 @@ bool Client::connect(const char *url) {
   config.buffer_size = 4096;
   config.task_stack = 6144;
   config.disable_auto_reconnect = true;  // a session that dropped has lost its conversation
-  config.network_timeout_ms = 10000;
+  config.network_timeout_ms = 5000;  // under the owner's wait for CONNECTED
   config.ping_interval_sec = 15;
   config.pingpong_timeout_sec = 25;
   this->ws_ = esp_websocket_client_init(&config);
