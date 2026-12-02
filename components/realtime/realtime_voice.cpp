@@ -88,11 +88,10 @@ void RealtimeVoice::log_progress() {
   const ::realtime::Stats stats = this->client_.stats();
   const float second = 2.0f * ::realtime::REPLY_RATE;  // bytes
   ESP_LOGI(TAG,
-           "Speaking: %.0f s played, %.0f s waiting, %.0f s received, %.0f s dropped, %" PRIu32 " gaps, %s, free %u KB "
-           "internal and %u KB PSRAM",
+           "Speaking: %.0f s played, %.0f s waiting, %.0f s received, %" PRIu32 " gaps, %s, free %u KB internal and %u KB "
+           "PSRAM",
            this->player_.played_bytes() / second, this->client_.reply_waiting() / second, stats.reply_bytes / second,
-           stats.reply_dropped_bytes / second, this->player_.gaps(),
-           this->response_done_ ? "all sent" : "still arriving",
+           this->player_.gaps(), this->response_done_ ? "all sent" : "still arriving",
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 }
@@ -175,10 +174,9 @@ void RealtimeVoice::finish(const char *why, bool failed) {
             ? this->player_.started_ms() - this->speech_stopped_ms_
             : 0;
     ESP_LOGI(TAG,
-             "Reply: first sound %" PRIu32 " ms after speech stopped, %.1f of %.1f s played, %" PRIu32
-             " gaps, %" PRIu32 " bytes dropped",
+             "Reply: first sound %" PRIu32 " ms after speech stopped, %.1f of %.1f s received played, %" PRIu32 " gaps",
              first_sound, this->player_.played_bytes() / (2.0f * ::realtime::REPLY_RATE),
-             stats.reply_bytes / (2.0f * ::realtime::REPLY_RATE), this->player_.gaps(), stats.reply_dropped_bytes);
+             stats.reply_bytes / (2.0f * ::realtime::REPLY_RATE), this->player_.gaps());
   }
   this->player_.stop();
   this->client_.close();

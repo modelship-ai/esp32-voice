@@ -3,7 +3,8 @@
 // One connection at a time to a Realtime server over WebSocket. Plain ESP-IDF: no ESPHome types, so
 // another firmware can use it. The owner pushes mono PCM16 at its microphone's rate, polls for what the
 // server reports and reads the reply's audio, mono PCM16 at REPLY_RATE. No call here waits for the
-// network: a task of its own opens, feeds and closes the connection.
+// network: a task of its own opens, feeds and closes the connection. A reply longer than the buffer is
+// received as fast as it is read: while the buffer is full the connection is not read.
 
 #include <atomic>
 #include <cstddef>
@@ -45,7 +46,6 @@ struct Stats {
   uint32_t oversize_messages;   // server events too large to receive
   uint32_t convert_ms;          // time spent converting the rate
   uint32_t reply_bytes;         // reply audio received
-  uint32_t reply_dropped_bytes; // reply audio that did not fit
 };
 
 class Client {
@@ -104,7 +104,6 @@ class Client {
   std::atomic<uint32_t> oversize_{0};
   std::atomic<uint32_t> convert_us_{0};
   std::atomic<uint32_t> reply_bytes_{0};
-  std::atomic<uint32_t> reply_dropped_{0};
   bool configured_{false};  // session.update went out on this connection
   std::atomic<int> close_code_{0};  // from the server's close frame, 0 for none
 };

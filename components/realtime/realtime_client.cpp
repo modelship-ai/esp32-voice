@@ -54,7 +54,6 @@ void Client::connect(const char *url) {
   this->oversize_ = 0;
   this->convert_us_ = 0;
   this->reply_bytes_ = 0;
-  this->reply_dropped_ = 0;
   this->url_ = url;
   this->mic_starts_at_ = this->mic_.mark();
   this->wanted_ = ++this->turns_;
@@ -90,11 +89,12 @@ size_t Client::read_reply(uint8_t *out, size_t room) {
 size_t Client::reply_waiting() { return this->reply_ready() ? this->reply_.waiting() : 0; }
 
 Stats Client::stats() const {
-  return {this->sent_.load(),       this->dropped_.load(),     this->oversize_.load(),
-          this->convert_us_.load() / 1000, this->reply_bytes_.load(), this->reply_dropped_.load()};
+  return {this->sent_.load(), this->dropped_.load(), this->oversize_.load(), this->convert_us_.load() / 1000,
+          this->reply_bytes_.load()};
 }
 
-// Decodes the delta of the audio event in message_ into the reply buffer.
+// Decodes the delta of the audio event in message_ into the reply buffer. Runs on the WebSocket's task and
+// waits there for room, which holds the server back, until the owner asks for another connection or none.
 void Client::store_reply() {
   char *audio = const_cast<char *>(string_value(this->message_, "\"delta\""));
   if (audio == nullptr)
@@ -110,10 +110,12 @@ void Client::store_reply() {
     if (mbedtls_base64_decode(this->decoded_, BASE64_PIECE / 4 * 3, &bytes,
                               reinterpret_cast<const unsigned char *>(audio + at), piece) != 0)
       return;
-    if (this->reply_.write(this->decoded_, bytes))
-      this->reply_bytes_ += bytes;
-    else
-      this->reply_dropped_ += bytes;
+    while (!this->reply_.write(this->decoded_, bytes)) {
+      if (this->wanted_ != this->current_)
+        return;  // nobody will read it
+      vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    this->reply_bytes_ += bytes;
   }
 }
 
@@ -215,8 +217,10 @@ void Client::switch_to(uint32_t turn) {
   config.task_stack = 6144;
   config.disable_auto_reconnect = true;  // a session that dropped has lost its conversation
   config.network_timeout_ms = 5000;  // under the owner's wait for CONNECTED
-  config.ping_interval_sec = 15;
-  config.pingpong_timeout_sec = 25;
+  // No pings from here: modelship's web server drops a connection that pings it while it waits to send, as it
+  // does to a reader as slow as this one. It pings us, and the owner's timeouts cover a silent server.
+  config.ping_interval_sec = 24 * 3600;
+  config.disable_pingpong_discon = true;
   this->ws_ = esp_websocket_client_init(&config);
   if (this->ws_ != nullptr) {
     esp_websocket_register_events(this->ws_, WEBSOCKET_EVENT_ANY, &Client::on_ws_event, this);
