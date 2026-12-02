@@ -13,7 +13,9 @@
 
 namespace esphome::realtime_voice {
 
-enum class State : uint8_t { IDLE, LISTENING, THINKING };
+// IDLE -> CONNECTING (wake word or button) -> LISTENING (connected) -> THINKING (speech ended) -> IDLE.
+// Any state falls back to IDLE on an error, a lost connection or its timeout.
+enum class State : uint8_t { IDLE, CONNECTING, LISTENING, THINKING };
 
 class RealtimeVoice : public Component {
  public:
@@ -24,7 +26,7 @@ class RealtimeVoice : public Component {
 
   void set_url(const std::string &url) { this->url_ = url; }
   void set_microphone_source(microphone::MicrophoneSource *source) { this->mic_ = source; }
-  // Fires with "idle", "listening", "thinking" or "error".
+  // Fires with "idle", "connecting", "listening", "thinking" or "error".
   Trigger<std::string> *get_state_trigger() { return &this->state_trigger_; }
 
   // Starts listening for one turn: the wake word or the button.
@@ -34,6 +36,8 @@ class RealtimeVoice : public Component {
   void handle(const ::realtime::Event &event);
   void set_state(State state, uint32_t timeout_ms);
   void finish(const char *why, bool failed);
+  // Whether the microphone's audio belongs to the turn.
+  bool hearing() const { return this->state_ == State::CONNECTING || this->state_ == State::LISTENING; }
 
   ::realtime::Client client_;
   microphone::MicrophoneSource *mic_{nullptr};
@@ -43,7 +47,6 @@ class RealtimeVoice : public Component {
   uint32_t deadline_{0};                   // millis() since entering the state
   uint32_t timeout_ms_{0};
   uint32_t started_ms_{0};
-  bool connected_{false};  // this turn's connection came up
 };
 
 }  // namespace esphome::realtime_voice

@@ -14,18 +14,21 @@ static constexpr uint32_t SPEECH_MS = 35000;     // the server cuts a turn at 30
 static constexpr uint32_t ANSWER_MS = 30000;     // turn ended, no response.done
 
 void RealtimeVoice::setup() {
-  if (!this->client_.setup()) {
+  if (!this->client_.setup(this->mic_->get_audio_stream_info().get_sample_rate())) {
     ESP_LOGE(TAG, "Not enough memory for the audio buffers");
     this->mark_failed();
     return;
   }
   this->mic_->add_data_callback([this](const microphone::AudioCapture &capture) {
-    if (this->state_ == State::LISTENING)
+    if (this->hearing())
       this->client_.push_audio(capture.data.data(), capture.data.size());
   });
 }
 
-void RealtimeVoice::dump_config() { ESP_LOGCONFIG(TAG, "Realtime voice: %s", this->url_.c_str()); }
+void RealtimeVoice::dump_config() {
+  ESP_LOGCONFIG(TAG, "Realtime voice: %s, microphone at %" PRIu32 " Hz", this->url_.c_str(),
+                this->mic_->get_audio_stream_info().get_sample_rate());
+}
 
 void RealtimeVoice::start() {
   if (this->is_failed())
@@ -38,13 +41,9 @@ void RealtimeVoice::start() {
   if (this->state_ != State::IDLE)
     return;
   this->started_ms_ = millis();
-  this->connected_ = false;
-  if (!this->client_.connect(this->url_.c_str())) {
-    this->finish("could not start the connection", true);
-    return;
-  }
+  this->client_.connect(this->url_.c_str());
+  this->set_state(State::CONNECTING, CONNECT_MS);
   this->mic_->start();
-  this->set_state(State::LISTENING, CONNECT_MS);
 }
 
 void RealtimeVoice::loop() {
@@ -54,7 +53,7 @@ void RealtimeVoice::loop() {
   while (this->state_ != State::IDLE && this->client_.poll(event))
     this->handle(event);
   if (this->state_ != State::IDLE && millis() - this->deadline_ > this->timeout_ms_)
-    this->finish("timed out", !this->connected_ || this->state_ == State::THINKING);
+    this->finish("timed out", this->state_ != State::LISTENING);  // silence is no error
 }
 
 void RealtimeVoice::handle(const ::realtime::Event &event) {
@@ -62,7 +61,6 @@ void RealtimeVoice::handle(const ::realtime::Event &event) {
   switch (event.kind) {
     case EventKind::CONNECTED:
       ESP_LOGI(TAG, "Connected after %" PRIu32 " ms", millis() - this->started_ms_);
-      this->connected_ = true;
       this->set_state(State::LISTENING, NO_SPEECH_MS);
       break;
     case EventKind::SPEECH_STARTED:
@@ -87,7 +85,7 @@ void RealtimeVoice::handle(const ::realtime::Event &event) {
       this->finish("server error", true);
       break;
     case EventKind::DISCONNECTED:
-      this->finish(this->connected_ ? "disconnected" : "could not reach the server", true);
+      this->finish(this->state_ == State::CONNECTING ? "could not reach the server" : "disconnected", true);
       break;
   }
 }
@@ -97,15 +95,20 @@ void RealtimeVoice::set_state(State state, uint32_t timeout_ms) {
   this->state_ = state;
   this->deadline_ = millis();
   this->timeout_ms_ = timeout_ms;
-  if (changed)
-    this->state_trigger_.trigger(state == State::LISTENING ? "listening" : "thinking");
+  if (!changed)
+    return;
+  static const char *const NAMES[] = {"idle", "connecting", "listening", "thinking"};  // in State's order
+  this->state_trigger_.trigger(NAMES[static_cast<uint8_t>(state)]);
 }
 
 void RealtimeVoice::finish(const char *why, bool failed) {
   this->state_ = State::IDLE;
   this->mic_->stop();
-  ESP_LOGI(TAG, "Turn over (%s): %" PRIu32 " bytes of audio sent, %" PRIu32 " dropped", why,
-           this->client_.sent_bytes(), this->client_.dropped_bytes());
+  const ::realtime::Stats stats = this->client_.stats();
+  ESP_LOGI(TAG,
+           "Turn over (%s): %" PRIu32 " bytes of audio sent, %" PRIu32 " dropped, %" PRIu32
+           " server events too big, %" PRIu32 " ms converting",
+           why, stats.sent_bytes, stats.dropped_bytes, stats.oversize_messages, stats.convert_ms);
   this->client_.close();
   this->state_trigger_.trigger(failed ? "error" : "idle");
 }

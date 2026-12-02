@@ -118,7 +118,7 @@ realtime:
         }
         auto call = id(ring).turn_on();
         call.set_brightness(0.6f);
-        if (x == "listening") {
+        if (x == "connecting" || x == "listening") {  // talk at once: the audio waits
           call.set_rgb(0.0f, 0.2f, 1.0f);
         } else if (x == "thinking") {
           call.set_rgb(1.0f, 0.6f, 0.0f);

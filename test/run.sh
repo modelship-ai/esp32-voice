@@ -1,10 +1,15 @@
 #!/bin/sh
-# Message parsing against events modelship generates, and the device's session.update against its session code.
+# The rate converter's tone test, message parsing against events modelship generates, and the device's session.update against its session code.
 # Usage: test/run.sh <modelship checkout with a .venv>
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 checkout=$1
 out=$(mktemp -d)
+gcc -O2 -Wall -c "$here/../components/realtime/resampler.c" -o "$out/resampler.o"
+g++ -std=c++17 -O2 -Wall -I "$here/../components/realtime" "$here/converter_test.cpp" \
+  "$here/../components/realtime/rate_converter.cpp" "$out/resampler.o" -lm -o "$out/converter_test"
+"$out/converter_test" | grep -E 'FAIL|^converter'
+"$out/converter_test" > /dev/null
 cd "$checkout"
 .venv/bin/python "$here/events.py" > "$out/events.jsonl"
 g++ -std=c++17 -Wall -I "$here/../components/realtime" "$here/parse_test.cpp" -o "$out/parse_test"
