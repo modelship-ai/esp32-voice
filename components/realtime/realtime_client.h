@@ -23,7 +23,7 @@ static constexpr uint32_t REPLY_RATE = 24000;  // the PCM rate the Realtime spec
 
 enum class EventKind : uint8_t {
   CONNECTED,
-  DISCONNECTED,  // also when the connection could not be opened
+  DISCONNECTED,  // also when the connection could not be opened; text: what the transport reported
   SPEECH_STARTED,
   SPEECH_STOPPED,
   USER_TRANSCRIPT,       // text: what the server heard
@@ -106,6 +106,7 @@ class Client {
   std::atomic<uint32_t> reply_bytes_{0};
   std::atomic<uint32_t> reply_dropped_{0};
   bool configured_{false};  // session.update went out on this connection
+  std::atomic<int> close_code_{0};  // from the server's close frame, 0 for none
 };
 
 }  // namespace realtime

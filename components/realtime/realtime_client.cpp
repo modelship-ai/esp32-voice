@@ -1,5 +1,6 @@
 #include "realtime_client.h"
 
+#include <cstdio>
 #include <cstring>
 
 #include <esp_heap_caps.h>
@@ -132,10 +133,16 @@ void Client::on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *dat
       self->emit(EventKind::CONNECTED);
       break;
     case WEBSOCKET_EVENT_DISCONNECTED:
-    case WEBSOCKET_EVENT_CLOSED:
+    case WEBSOCKET_EVENT_CLOSED: {
       self->connected_ = false;
-      self->emit(EventKind::DISCONNECTED);
+      const auto &error = static_cast<const esp_websocket_event_data_t *>(data)->error_handle;
+      char why[96];
+      std::snprintf(why, sizeof(why), "%s, error type %d, socket errno %d, close code %d",
+                    id == WEBSOCKET_EVENT_CLOSED ? "closed" : "disconnected", static_cast<int>(error.error_type),
+                    error.esp_transport_sock_errno, self->close_code_.load());
+      self->emit(EventKind::DISCONNECTED, why);
       break;
+    }
     case WEBSOCKET_EVENT_DATA:
       self->on_data(static_cast<const esp_websocket_event_data_t *>(data));
       break;
@@ -145,6 +152,8 @@ void Client::on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *dat
 }
 
 void Client::on_data(const esp_websocket_event_data_t *data) {
+  if (data->op_code == 0x8 && data->data_len >= 2)
+    this->close_code_ = static_cast<uint8_t>(data->data_ptr[0]) << 8 | static_cast<uint8_t>(data->data_ptr[1]);
   if (data->op_code > 0x1)  // ping, pong or close
     return;
   if (data->payload_len <= 0)
@@ -198,6 +207,7 @@ void Client::switch_to(uint32_t turn) {
   this->mic_.skip_to(this->mic_starts_at_);  // what is left of earlier turns goes
   this->converter_.reset();
   this->configured_ = false;
+  this->close_code_ = 0;
 
   esp_websocket_client_config_t config = {};
   config.uri = this->url_;

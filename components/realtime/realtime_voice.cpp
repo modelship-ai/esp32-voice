@@ -47,6 +47,7 @@ void RealtimeVoice::start() {
   this->started_ms_ = millis();
   this->speech_stopped_ms_ = 0;
   this->response_done_ = false;
+  this->cut_short_ = false;
   this->player_.reset();
   this->client_.connect(this->url_.c_str());
   this->set_state(State::CONNECTING, CONNECT_MS);
@@ -68,7 +69,7 @@ void RealtimeVoice::loop() {
 void RealtimeVoice::play_reply() {
   this->player_.loop(this->client_, this->response_done_);
   if (this->player_.done()) {
-    this->finish("answered", false);
+    this->finish(this->cut_short_ ? "connection lost, played what had arrived" : "answered", this->cut_short_);
     return;
   }
   if (this->player_.started()) {
@@ -138,6 +139,12 @@ void RealtimeVoice::handle(const ::realtime::Event &event) {
     case EventKind::DISCONNECTED:
       if (this->response_done_)
         break;  // the reply is here: it still plays
+      ESP_LOGW(TAG, "Connection lost %" PRIu32 " ms after the turn began: %s", millis() - this->started_ms_,
+               event.text);
+      if (this->state_ == State::SPEAKING || this->client_.reply_waiting() > 0) {
+        this->response_done_ = this->cut_short_ = true;  // play what is here
+        break;
+      }
       this->finish(this->state_ == State::CONNECTING ? "could not reach the server" : "disconnected", true);
       break;
   }

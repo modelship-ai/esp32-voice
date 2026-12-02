@@ -59,7 +59,8 @@ class RealtimeVoice : public Component {
   uint32_t started_ms_{0};
   uint32_t speech_stopped_ms_{0};
   uint32_t progress_logged_ms_{0};
-  bool response_done_{false};  // the whole reply has arrived
+  bool response_done_{false};  // no more of the reply will arrive
+  bool cut_short_{false};      // because the connection was lost
 };
 
 }  // namespace esphome::realtime_voice
