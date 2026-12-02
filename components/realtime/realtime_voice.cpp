@@ -1,5 +1,7 @@
 #include "realtime_voice.h"
 
+#include <esp_heap_caps.h>
+
 #include "esphome/components/network/util.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -13,6 +15,7 @@ static constexpr uint32_t NO_SPEECH_MS = 8000;   // connected, but nobody spoke
 static constexpr uint32_t SPEECH_MS = 35000;     // the server cuts a turn at 30 s
 static constexpr uint32_t ANSWER_MS = 30000;     // turn ended, no reply to play yet
 static constexpr uint32_t STALL_MS = 10000;      // speaking, and no audio moved
+static constexpr uint32_t PROGRESS_MS = 5000;    // how often a long reply is reported
 
 void RealtimeVoice::setup() {
   if (!this->client_.setup(this->mic_->get_audio_stream_info().get_sample_rate())) {
@@ -69,9 +72,28 @@ void RealtimeVoice::play_reply() {
     return;
   }
   if (this->player_.started()) {
+    if (this->state_ != State::SPEAKING)
+      this->progress_logged_ms_ = millis();
     this->set_state(State::SPEAKING, STALL_MS);
     this->deadline_ = this->player_.progress_ms();
+    this->log_progress();
   }
+}
+
+void RealtimeVoice::log_progress() {
+  if (millis() - this->progress_logged_ms_ < PROGRESS_MS)
+    return;
+  this->progress_logged_ms_ = millis();
+  const ::realtime::Stats stats = this->client_.stats();
+  const float second = 2.0f * ::realtime::REPLY_RATE;  // bytes
+  ESP_LOGI(TAG,
+           "Speaking: %.0f s played, %.0f s waiting, %.0f s received, %.0f s dropped, %" PRIu32 " gaps, %s, free %u KB "
+           "internal and %u KB PSRAM",
+           this->player_.played_bytes() / second, this->client_.reply_waiting() / second, stats.reply_bytes / second,
+           stats.reply_dropped_bytes / second, this->player_.gaps(),
+           this->response_done_ ? "all sent" : "still arriving",
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 }
 
 void RealtimeVoice::cancel() {

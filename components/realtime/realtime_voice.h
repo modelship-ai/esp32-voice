@@ -44,6 +44,7 @@ class RealtimeVoice : public Component {
   void set_state(State state, uint32_t timeout_ms);
   void finish(const char *why, bool failed);
   void play_reply();
+  void log_progress();
   // Whether the microphone's audio belongs to the turn.
   bool hearing() const { return this->state_ == State::CONNECTING || this->state_ == State::LISTENING; }
 
@@ -57,6 +58,7 @@ class RealtimeVoice : public Component {
   uint32_t timeout_ms_{0};
   uint32_t started_ms_{0};
   uint32_t speech_stopped_ms_{0};
+  uint32_t progress_logged_ms_{0};
   bool response_done_{false};  // the whole reply has arrived
 };
 
