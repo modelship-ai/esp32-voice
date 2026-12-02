@@ -8,10 +8,13 @@
 
 // resampler.c
 
+// Changed here, as the ESP32-S3 has no double precision unit: the step between output samples is divided
+// once per call, and a sample is filtered in single precision. The position stays double: float drifts.
+
 #include "resampler.h"
 
 static void init_filter (Resample *cxt, float *filter, double fraction, double lowpass_ratio);
-static double subsample (Resample *cxt, float *source, double offset);
+static float subsample (Resample *cxt, float *source, double offset);
 
 // Initialize a resampler context with the specified characteristics. The returned context pointer
 // is used for all subsequent calls to the resampler (and should not be dereferenced). A NULL
@@ -151,6 +154,7 @@ void resampleReset (Resample *cxt)
 ResampleResult resampleProcess (Resample *cxt, const float *const *input, int numInputFrames, float *const *output, int numOutputFrames, double ratio)
 {
     int half_taps = cxt->numTaps / 2, i;
+    const double step = 1.0 / ratio;
     ResampleResult res = { 0, 0 };
 
     while (numOutputFrames > 0) {
@@ -178,7 +182,7 @@ ResampleResult resampleProcess (Resample *cxt, const float *const *input, int nu
             for (i = 0; i < cxt->numChannels; ++i)
                 output [i] [res.output_generated] = subsample (cxt, cxt->buffers [i], cxt->outputOffset);
 
-            cxt->outputOffset += (1.0 / ratio);
+            cxt->outputOffset += step;
             res.output_generated++;
             numOutputFrames--;
         }
@@ -194,6 +198,7 @@ ResampleResult resampleProcess (Resample *cxt, const float *const *input, int nu
 ResampleResult resampleProcessInterleaved (Resample *cxt, const float *input, int numInputFrames, float *output, int numOutputFrames, double ratio)
 {
     int half_taps = cxt->numTaps / 2, i;
+    const double step = 1.0 / ratio;
     ResampleResult res = { 0, 0 };
 
     while (numOutputFrames > 0) {
@@ -221,7 +226,7 @@ ResampleResult resampleProcessInterleaved (Resample *cxt, const float *input, in
             for (i = 0; i < cxt->numChannels; ++i)
                 *output++ = subsample (cxt, cxt->buffers [i], cxt->outputOffset);
 
-            cxt->outputOffset += (1.0 / ratio);
+            cxt->outputOffset += step;
             res.output_generated++;
             numOutputFrames--;
         }
@@ -387,7 +392,7 @@ static double apply_filter (float *A, float *B, int num_taps)
 #if 1   // Version 2 (outside-in order, more accurate)
         // Works well with gcc and mingw
         // try "-O3 -mavx2 -fno-signed-zeros -fno-trapping-math -fassociative-math"
-static double apply_filter (float *A, float *B, int num_taps)
+static float apply_filter (float *A, float *B, int num_taps)
 {
     int i = num_taps - 1;
     float sum = 0.0;
@@ -466,45 +471,47 @@ static void init_filter (Resample *cxt, float *filter, double fraction, double l
     }
 }
 
-static double subsample_no_interpolate (Resample *cxt, float *source, double offset)
+static float subsample_no_interpolate (Resample *cxt, float *source, float offset)
 {
-    source += (int) floor (offset);
-    offset -= floor (offset);
-
-    if (offset == 0.0 && !(cxt->flags & INCLUDE_LOWPASS))
+    if (offset == 0.0f && !(cxt->flags & INCLUDE_LOWPASS))
         return *source;
 
     return apply_filter (
-        cxt->filters [(int) floor (offset * cxt->numFilters + 0.5)],
+        cxt->filters [(int) (offset * cxt->numFilters + 0.5f)],
         source - cxt->numTaps / 2 + 1, cxt->numTaps);
 }
 
-static double subsample_interpolate (Resample *cxt, float *source, double offset)
+static float subsample_interpolate (Resample *cxt, float *source, float offset)
 {
-    double sum1, sum2;
+    float sum1, sum2;
     int i;
 
-    source += (int) floor (offset);
-    offset -= floor (offset);
-
-     if (offset == 0.0 && !(cxt->flags & INCLUDE_LOWPASS))
+    if (offset == 0.0f && !(cxt->flags & INCLUDE_LOWPASS))
         return *source;
 
-    i = (int) floor (offset *= cxt->numFilters);
+    i = (int) (offset *= cxt->numFilters);
+
+    if (i == cxt->numFilters)   // a fraction just under 1 rounds up to 1 in float: there is no filter past the last
+        i--;
+
     sum1 = apply_filter (cxt->filters [i], source - cxt->numTaps / 2 + 1, cxt->numTaps);
 
-    if ((offset -= i) == 0.0 && !(cxt->flags & INCLUDE_LOWPASS))
+    if ((offset -= i) == 0.0f && !(cxt->flags & INCLUDE_LOWPASS))
         return sum1;
 
     sum2 = apply_filter (cxt->filters [i+1], source - cxt->numTaps / 2 + 1, cxt->numTaps);
 
-    return sum2 * offset + sum1 * (1.0 - offset);
+    return sum2 * offset + sum1 * (1.0f - offset);
 }
 
-static double subsample (Resample *cxt, float *source, double offset)
+// offset is never negative, so a cast rounds it down
+static float subsample (Resample *cxt, float *source, double offset)
 {
+    const int whole = (int) offset;
+    const float fraction = (float) (offset - whole);
+
     if (cxt->flags & SUBSAMPLE_INTERPOLATE)
-        return subsample_interpolate (cxt, source, offset);
+        return subsample_interpolate (cxt, source + whole, fraction);
     else
-        return subsample_no_interpolate (cxt, source, offset);
+        return subsample_no_interpolate (cxt, source + whole, fraction);
 }
