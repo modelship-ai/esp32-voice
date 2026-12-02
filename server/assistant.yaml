@@ -33,3 +33,4 @@ pipelines:
       tts: "kokoro"
       session_defaults:
         instructions: "You are a helpful voice assistant. Answer in one or two short sentences, without markdown."
+        max_output_tokens: 150  # keeps a reply well inside the device's minute of buffer

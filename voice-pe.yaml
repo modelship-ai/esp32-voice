@@ -1,8 +1,8 @@
 # Voice PE firmware that talks to a modelship /v1/realtime pipeline. Hardware settings are from
 # esphome/home-assistant-voice-pe 26.11.0.
 #
-# So far it listens only: wake word, send one turn, log what the server heard and answered. Replies are not
-# played yet. For now the centre button plays a test tone, and the dial sets the volume.
+# One turn at a time: wake word (or centre button), ask, hear the reply. The button also stops a turn, and the
+# dial sets the volume. The microphone is not listened to while the reply plays, so it can't be talked over.
 
 esphome:
   name: voice-pe-modelship
@@ -144,9 +144,6 @@ globals:
     type: float
     restore_value: true
     initial_value: "0.6"
-  - id: tone_sent
-    type: size_t
-    initial_value: "0"
 
 # the dial, in the stock firmware's range and steps
 sensor:
@@ -165,29 +162,6 @@ sensor:
           id(volume) = std::max(id(volume) - 0.05f, 0.4f);
           id(i2s_speaker).set_volume(id(volume));
           ESP_LOGI("voice", "Volume %.2f", id(volume));
-
-# a 0.4 s tone in the format replies come in: 24 kHz mono PCM16
-script:
-  - id: test_tone
-    mode: single
-    then:
-      - lambda: |-
-          id(tone_sent) = 0;
-          id(reply_speaker).set_audio_stream_info(esphome::audio::AudioStreamInfo(16, 1, 24000));
-          id(reply_speaker).start();
-      - while:
-          condition:
-            lambda: return id(tone_sent) < 2 * 9600;
-          then:
-            - lambda: |-
-                // the speaker takes what it has room for, nothing until it has started
-                int16_t piece[240];  // 10 ms
-                const size_t first = id(tone_sent) / 2;
-                for (size_t i = 0; i < 240; i++)
-                  piece[i] = 8000 * sinf(2 * float(M_PI) * 660 * (first + i) / 24000);
-                id(tone_sent) += id(reply_speaker).play(reinterpret_cast<const uint8_t *>(piece), sizeof(piece));
-            - delay: 5ms
-      - lambda: id(reply_speaker).finish();
 
 micro_wake_word:
   id: mww
@@ -209,7 +183,8 @@ realtime:
     microphone: i2s_mics
     channels: 0
     bits_per_sample: 16
-  # blue: listening, yellow: thinking, red for 2 s: something failed (see the log)
+  speaker: reply_speaker
+  # blue: listening, yellow: thinking, green: speaking, red for 2 s: something failed (see the log)
   on_state:
     - lambda: |-
         if (x == "idle") {
@@ -222,6 +197,8 @@ realtime:
           call.set_rgb(0.0f, 0.2f, 1.0f);
         } else if (x == "thinking") {
           call.set_rgb(1.0f, 0.6f, 0.0f);
+        } else if (x == "speaking") {
+          call.set_rgb(0.0f, 1.0f, 0.2f);
         } else {
           call.set_rgb(1.0f, 0.0f, 0.0f);
         }
@@ -231,7 +208,11 @@ realtime:
           lambda: return x == "error";
         then:
           - delay: 2s
-          - light.turn_off: ring
+          - if:
+              condition:
+                lambda: return id(voice).is_idle();  # not if a new turn has started meanwhile
+              then:
+                - light.turn_off: ring
 
 power_supply:
   - id: led_power
@@ -255,7 +236,12 @@ binary_sensor:
       number: GPIO0
       inverted: true
     on_press:
-      - script.execute: test_tone
+      - lambda: |-
+          if (id(voice).is_idle()) {
+            id(voice).start();
+          } else {
+            id(voice).cancel();
+          }
   - platform: gpio
     id: jack_plugged
     pin: GPIO17

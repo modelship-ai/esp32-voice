@@ -11,7 +11,8 @@ static const char *const TAG = "realtime";
 static constexpr uint32_t CONNECT_MS = 7000;     // longer than the client's own connection timeout
 static constexpr uint32_t NO_SPEECH_MS = 8000;   // connected, but nobody spoke
 static constexpr uint32_t SPEECH_MS = 35000;     // the server cuts a turn at 30 s
-static constexpr uint32_t ANSWER_MS = 30000;     // turn ended, no response.done
+static constexpr uint32_t ANSWER_MS = 30000;     // turn ended, no reply to play yet
+static constexpr uint32_t STALL_MS = 10000;      // speaking, and no audio moved
 
 void RealtimeVoice::setup() {
   if (!this->client_.setup(this->mic_->get_audio_stream_info().get_sample_rate())) {
@@ -41,6 +42,9 @@ void RealtimeVoice::start() {
   if (this->state_ != State::IDLE)
     return;
   this->started_ms_ = millis();
+  this->speech_stopped_ms_ = 0;
+  this->response_done_ = false;
+  this->player_.reset();
   this->client_.connect(this->url_.c_str());
   this->set_state(State::CONNECTING, CONNECT_MS);
   this->mic_->start();
@@ -52,8 +56,27 @@ void RealtimeVoice::loop() {
   ::realtime::Event event;
   while (this->state_ != State::IDLE && this->client_.poll(event))
     this->handle(event);
+  if (this->state_ == State::THINKING || this->state_ == State::SPEAKING)
+    this->play_reply();
   if (this->state_ != State::IDLE && millis() - this->deadline_ > this->timeout_ms_)
     this->finish("timed out", this->state_ != State::LISTENING);  // silence is no error
+}
+
+void RealtimeVoice::play_reply() {
+  this->player_.loop(this->client_, this->response_done_);
+  if (this->player_.done()) {
+    this->finish("answered", false);
+    return;
+  }
+  if (this->player_.started()) {
+    this->set_state(State::SPEAKING, STALL_MS);
+    this->deadline_ = this->player_.progress_ms();
+  }
+}
+
+void RealtimeVoice::cancel() {
+  if (this->state_ != State::IDLE)
+    this->finish("cancelled", false);
 }
 
 void RealtimeVoice::handle(const ::realtime::Event &event) {
@@ -64,11 +87,17 @@ void RealtimeVoice::handle(const ::realtime::Event &event) {
       this->set_state(State::LISTENING, NO_SPEECH_MS);
       break;
     case EventKind::SPEECH_STARTED:
+      if (!this->hearing())
+        break;  // audio that was still on its way
       ESP_LOGI(TAG, "Speech started");
       this->set_state(State::LISTENING, SPEECH_MS);
       break;
     case EventKind::SPEECH_STOPPED:
+      if (!this->hearing())
+        break;
       ESP_LOGI(TAG, "Speech stopped");
+      this->speech_stopped_ms_ = millis();
+      this->mic_->stop();  // nothing more is heard: the server must not take the reply for the user
       this->set_state(State::THINKING, ANSWER_MS);
       break;
     case EventKind::USER_TRANSCRIPT:
@@ -78,13 +107,15 @@ void RealtimeVoice::handle(const ::realtime::Event &event) {
       ESP_LOGI(TAG, "Answer: %s", event.text);
       break;
     case EventKind::RESPONSE_DONE:
-      this->finish("answered", false);
+      this->response_done_ = true;  // the turn ends once it has been played
       break;
     case EventKind::ERROR:
       ESP_LOGE(TAG, "Server error: %s", event.text);
       this->finish("server error", true);
       break;
     case EventKind::DISCONNECTED:
+      if (this->response_done_)
+        break;  // the reply is here: it still plays
       this->finish(this->state_ == State::CONNECTING ? "could not reach the server" : "disconnected", true);
       break;
   }
@@ -97,7 +128,7 @@ void RealtimeVoice::set_state(State state, uint32_t timeout_ms) {
   this->timeout_ms_ = timeout_ms;
   if (!changed)
     return;
-  static const char *const NAMES[] = {"idle", "connecting", "listening", "thinking"};  // in State's order
+  static const char *const NAMES[] = {"idle", "connecting", "listening", "thinking", "speaking"};  // in State's order
   this->state_trigger_.trigger(NAMES[static_cast<uint8_t>(state)]);
 }
 
@@ -109,6 +140,18 @@ void RealtimeVoice::finish(const char *why, bool failed) {
            "Turn over (%s): %" PRIu32 " bytes of audio sent, %" PRIu32 " dropped, %" PRIu32
            " server events too big, %" PRIu32 " ms converting",
            why, stats.sent_bytes, stats.dropped_bytes, stats.oversize_messages, stats.convert_ms);
+  if (stats.reply_bytes > 0) {
+    const uint32_t first_sound =
+        this->player_.started_ms() != 0 && this->speech_stopped_ms_ != 0
+            ? this->player_.started_ms() - this->speech_stopped_ms_
+            : 0;
+    ESP_LOGI(TAG,
+             "Reply: first sound %" PRIu32 " ms after speech stopped, %.1f of %.1f s played, %" PRIu32
+             " gaps, %" PRIu32 " bytes dropped",
+             first_sound, this->player_.played_bytes() / (2.0f * ::realtime::REPLY_RATE),
+             stats.reply_bytes / (2.0f * ::realtime::REPLY_RATE), this->player_.gaps(), stats.reply_dropped_bytes);
+  }
+  this->player_.stop();
   this->client_.close();
   this->state_trigger_.trigger(failed ? "error" : "idle");
 }

@@ -3,8 +3,9 @@
 Firmware that connects a Home Assistant Voice PE straight to a [modelship](https://github.com/modelship-ai/modelship)
 `/v1/realtime` pipeline.
 
-**State: trial.** It listens for one turn after "Okay Nabu" and logs what the server heard and answered. It does not
-play replies yet. The speaker works: the centre button plays a test tone and the dial sets the volume.
+**State: trial.** One question per "Okay Nabu" (or centre button): it plays the reply and logs what the server heard
+and answered. The button also stops a reply, and the dial sets the volume. It does not listen while it speaks, so
+you can't talk over it.
 
 ## Build and flash
 
@@ -25,8 +26,10 @@ Leave out `--device` to update over Wi-Fi.
 | `components/realtime/rate_converter.*` | Converts the microphone's rate to the 24 kHz the Realtime spec takes; plain C++ |
 | `components/realtime/resampler.*` | David Bryant's [audio-resampler](https://github.com/dbry/audio-resampler) at `004f8dc`, BSD (`RESAMPLER_LICENSE.txt`); changes are commented in the files |
 | `components/realtime/realtime_voice.*` | The ESPHome component: states and timeouts |
+| `components/realtime/reply_player.*` | Plays a reply through an ESPHome speaker |
+| `components/realtime/marked_ring.*` | The audio buffers, which drop what belongs to an earlier turn |
 | `server/assistant.yaml` | A modelship config with the pipeline the device uses |
 | `test/run.sh` | Tone test of the converter; checks the parsing and session settings against a modelship checkout |
 | `test/fake_device.py` | Does what the device does against a running modelship |
 
-Ring: blue listening, yellow thinking, red an error (see `esphome logs`).
+Ring: blue listening, yellow thinking, green speaking, red an error (see `esphome logs`).

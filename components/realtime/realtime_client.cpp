@@ -5,7 +5,6 @@
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_timer.h>
-#include <freertos/idf_additions.h>
 #include <mbedtls/base64.h>
 
 #include "realtime_json.h"
@@ -14,31 +13,35 @@ namespace realtime {
 
 static const char *const TAG = "realtime.client";
 
-static constexpr uint32_t SERVER_RATE = 24000;       // the PCM rate the Realtime spec takes
 static constexpr uint32_t MIC_RING_SECONDS = 4;      // covers connecting
 static constexpr uint32_t CHUNKS_PER_SECOND = 25;    // 40 ms of audio per event
-static constexpr size_t PCM_SAMPLES = SERVER_RATE / CHUNKS_PER_SECOND + 64;
+static constexpr size_t PCM_SAMPLES = REPLY_RATE / CHUNKS_PER_SECOND + 64;
+static constexpr size_t REPLY_RING_BYTES = 3 * 1024 * 1024;  // a minute of reply
 static constexpr size_t FRAME_BYTES = 4096;          // one chunk in base64, with its envelope
 static constexpr size_t MESSAGE_BYTES = 256 * 1024;  // the largest server event taken
+static constexpr size_t BASE64_PIECE = 4096;         // characters decoded at a time, a multiple of 4
 
 static const char SESSION_UPDATE[] =
     "{\"type\":\"session.update\",\"session\":{\"type\":\"realtime\","
-    "\"audio\":{\"input\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000}}}}}";
+    "\"audio\":{\"input\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000}},"
+    "\"output\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000}}}}}";
 static const char APPEND_HEAD[] = "{\"type\":\"input_audio_buffer.append\",\"audio\":\"";
 static const char APPEND_TAIL[] = "\"}";
 
 bool Client::setup(uint32_t mic_rate) {
-  if (!this->converter_.setup(mic_rate, SERVER_RATE))
+  if (!this->converter_.setup(mic_rate, REPLY_RATE))
     return false;
   this->chunk_bytes_ = mic_rate / CHUNKS_PER_SECOND * sizeof(int16_t);
-  this->mic_ring_ = xRingbufferCreateWithCaps(MIC_RING_SECONDS * mic_rate * sizeof(int16_t), RINGBUF_TYPE_BYTEBUF,
-                                              MALLOC_CAP_SPIRAM);
+  if (!this->mic_.setup(MIC_RING_SECONDS * mic_rate * sizeof(int16_t)) || !this->reply_.setup(REPLY_RING_BYTES))
+    return false;
   this->events_ = xQueueCreate(16, sizeof(Event));
   this->message_ = static_cast<char *>(heap_caps_malloc(MESSAGE_BYTES + 1, MALLOC_CAP_SPIRAM));
   this->frame_ = static_cast<char *>(heap_caps_malloc(FRAME_BYTES, MALLOC_CAP_SPIRAM));
   this->pcm_ = static_cast<int16_t *>(heap_caps_malloc(PCM_SAMPLES * sizeof(int16_t), MALLOC_CAP_SPIRAM));
-  if (this->mic_ring_ == nullptr || this->events_ == nullptr || this->message_ == nullptr || this->frame_ == nullptr ||
-      this->pcm_ == nullptr)
+  this->mic_chunk_ = static_cast<uint8_t *>(heap_caps_malloc(this->chunk_bytes_, MALLOC_CAP_SPIRAM));
+  this->decoded_ = static_cast<uint8_t *>(heap_caps_malloc(BASE64_PIECE / 4 * 3, MALLOC_CAP_SPIRAM));
+  if (this->events_ == nullptr || this->message_ == nullptr || this->frame_ == nullptr || this->pcm_ == nullptr ||
+      this->mic_chunk_ == nullptr || this->decoded_ == nullptr)
     return false;
   return xTaskCreate(&Client::task, "rt_client", 8192, this, 5, nullptr) == pdPASS;
 }
@@ -49,17 +52,17 @@ void Client::connect(const char *url) {
   this->dropped_ = 0;
   this->oversize_ = 0;
   this->convert_us_ = 0;
+  this->reply_bytes_ = 0;
+  this->reply_dropped_ = 0;
   this->url_ = url;
-  this->turn_starts_at_ = this->pushed_.load();
+  this->mic_starts_at_ = this->mic_.mark();
   this->wanted_ = ++this->turns_;
 }
 
 void Client::close() { this->wanted_ = 0; }
 
 void Client::push_audio(const uint8_t *pcm, size_t len) {
-  if (xRingbufferSend(this->mic_ring_, pcm, len, 0) == pdTRUE)
-    this->pushed_ += len;
-  else
+  if (!this->mic_.write(pcm, len))
     this->dropped_ += len;
 }
 
@@ -71,8 +74,46 @@ bool Client::poll(Event &event) {
   return false;
 }
 
+bool Client::reply_ready() {
+  const uint32_t wanted = this->wanted_;
+  if (wanted == 0 || this->current_ != wanted)
+    return false;
+  this->reply_.skip_to(this->reply_starts_at_);  // an earlier turn's
+  return true;
+}
+
+size_t Client::read_reply(uint8_t *out, size_t room) {
+  return this->reply_ready() ? this->reply_.read(out, room) : 0;
+}
+
+size_t Client::reply_waiting() { return this->reply_ready() ? this->reply_.waiting() : 0; }
+
 Stats Client::stats() const {
-  return {this->sent_.load(), this->dropped_.load(), this->oversize_.load(), this->convert_us_.load() / 1000};
+  return {this->sent_.load(),       this->dropped_.load(),     this->oversize_.load(),
+          this->convert_us_.load() / 1000, this->reply_bytes_.load(), this->reply_dropped_.load()};
+}
+
+// Decodes the delta of the audio event in message_ into the reply buffer.
+void Client::store_reply() {
+  char *audio = const_cast<char *>(string_value(this->message_, "\"delta\""));
+  if (audio == nullptr)
+    return;
+  size_t len = 0;
+  for (const char *p = audio; *p != '\0' && *p != '"'; p++) {
+    if (*p != '\\')  // JSON may write base64's / as \/
+      audio[len++] = *p;
+  }
+  for (size_t at = 0; at < len; at += BASE64_PIECE) {
+    const size_t piece = len - at < BASE64_PIECE ? len - at : BASE64_PIECE;
+    size_t bytes = 0;
+    if (mbedtls_base64_decode(this->decoded_, BASE64_PIECE / 4 * 3, &bytes,
+                              reinterpret_cast<const unsigned char *>(audio + at), piece) != 0)
+      return;
+    if (this->reply_.write(this->decoded_, bytes))
+      this->reply_bytes_ += bytes;
+    else
+      this->reply_dropped_ += bytes;
+  }
 }
 
 void Client::emit(EventKind kind, const char *value) {
@@ -124,7 +165,9 @@ void Client::on_data(const esp_websocket_event_data_t *data) {
 
 void Client::on_message() {
   const char *type = string_value(this->message_, "\"type\"");
-  if (string_is(type, "input_audio_buffer.speech_started")) {
+  if (string_is(type, "response.output_audio.delta")) {
+    this->store_reply();
+  } else if (string_is(type, "input_audio_buffer.speech_started")) {
     this->emit(EventKind::SPEECH_STARTED);
   } else if (string_is(type, "input_audio_buffer.speech_stopped")) {
     this->emit(EventKind::SPEECH_STOPPED);
@@ -146,20 +189,13 @@ void Client::switch_to(uint32_t turn) {
     this->ws_ = nullptr;
   }
   this->connected_ = false;
+  // no connection writes now: what the next one writes starts here
+  this->reply_starts_at_ = this->reply_.mark();
   this->current_ = turn;
   if (turn == 0)
     return;
 
-  // what is left of earlier turns goes
-  const uint32_t starts_at = this->turn_starts_at_;
-  while (static_cast<int32_t>(starts_at - this->taken_) > 0) {
-    size_t len = 0;
-    void *stale = xRingbufferReceiveUpTo(this->mic_ring_, &len, 0, starts_at - this->taken_);
-    if (stale == nullptr)
-      break;
-    vRingbufferReturnItem(this->mic_ring_, stale);
-    this->taken_ += len;
-  }
+  this->mic_.skip_to(this->mic_starts_at_);  // what is left of earlier turns goes
   this->converter_.reset();
   this->configured_ = false;
 
@@ -192,15 +228,13 @@ void Client::send_next() {
     this->configured_ = this->send_text(SESSION_UPDATE, sizeof(SESSION_UPDATE) - 1);
     return;
   }
-  size_t len = 0;
-  auto *mic = static_cast<int16_t *>(xRingbufferReceiveUpTo(this->mic_ring_, &len, 0, this->chunk_bytes_));
-  if (mic == nullptr)
+  const size_t len = this->mic_.read(this->mic_chunk_, this->chunk_bytes_);
+  if (len == 0)
     return;
   const int64_t started = esp_timer_get_time();
-  const size_t samples = this->converter_.convert(mic, len / sizeof(int16_t), this->pcm_, PCM_SAMPLES);
+  const size_t samples = this->converter_.convert(reinterpret_cast<const int16_t *>(this->mic_chunk_),
+                                                  len / sizeof(int16_t), this->pcm_, PCM_SAMPLES);
   this->convert_us_ += esp_timer_get_time() - started;
-  vRingbufferReturnItem(this->mic_ring_, mic);
-  this->taken_ += len;
 
   const size_t head = sizeof(APPEND_HEAD) - 1, tail = sizeof(APPEND_TAIL) - 1;
   std::memcpy(this->frame_, APPEND_HEAD, head);
@@ -226,10 +260,8 @@ void Client::task(void *arg) {
       self->switch_to(wanted);
     else
       self->send_next();
-    UBaseType_t waiting = 0;
-    vRingbufferGetInfo(self->mic_ring_, nullptr, nullptr, nullptr, nullptr, &waiting);
     // catch up without pausing while more than a chunk waits
-    vTaskDelay(self->connected_ && waiting >= self->chunk_bytes_ ? 1 : pdMS_TO_TICKS(10));
+    vTaskDelay(self->connected_ && self->mic_.waiting() >= self->chunk_bytes_ ? 1 : pdMS_TO_TICKS(10));
   }
 }
 

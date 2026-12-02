@@ -26,7 +26,8 @@ async def main():
     audio = question()
     async with websockets.connect(f"ws://{HOST}/modelship/v1/realtime?model=assistant", max_size=None) as ws:
         await ws.send(json.dumps({"type": "session.update", "session": {"type": "realtime",
-            "audio": {"input": {"format": {"type": "audio/pcm", "rate": 24000}}}}}))
+            "audio": {"input": {"format": {"type": "audio/pcm", "rate": 24000}},
+                      "output": {"format": {"type": "audio/pcm", "rate": 24000}}}}}))
 
         async def send():
             for start in range(0, len(audio), 1920):  # 40 ms
@@ -35,21 +36,22 @@ async def main():
                 await asyncio.sleep(0.04)
 
         sender = asyncio.create_task(send())
-        stopped, first_audio, largest = 0.0, None, 0
+        stopped, first_audio, largest, reply = 0.0, None, 0, 0
         while True:
             raw = await asyncio.wait_for(ws.recv(), 60)
             event, largest = json.loads(raw), max(largest, len(raw))
             kind = event["type"]
             if kind == "input_audio_buffer.speech_stopped":
                 stopped = time.monotonic()
-            if kind == "response.output_audio.delta" and first_audio is None:
-                first_audio = time.monotonic() - stopped
+            if kind == "response.output_audio.delta":
+                reply += len(base64.b64decode(event["delta"]))
+                first_audio = first_audio or time.monotonic() - stopped
             if kind.endswith(("speech_started", "speech_stopped", "transcription.completed", "transcript.done", "error", "response.done")):
                 print(kind, event.get("transcript") or event.get("error", {}).get("message", ""))
             if kind in ("response.done", "error"):
                 break
         sender.cancel()
-        print(f"first audio {first_audio and round(first_audio, 2)} s after speech stopped, largest message {largest} bytes")
+        print(f"first audio {first_audio and round(first_audio, 2)} s after speech stopped, largest message {largest} bytes, reply {reply / 48000:.1f} s")
 
 
 asyncio.run(main())
