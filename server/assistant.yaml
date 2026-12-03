@@ -22,7 +22,7 @@ models:
     model: "kokoro-multi-lang-v1_0"
     usecase: "tts"
     loader: "sherpa_onnx"
-    num_cpus: 2
+    num_cpus: 4
 
 pipelines:
   - name: "assistant"
