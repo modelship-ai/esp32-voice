@@ -1,5 +1,6 @@
 #!/bin/sh
-# The rate converter's tone test, message parsing against events modelship generates, and the device's session.update against its session code.
+# The rate converter's tone test, message parsing against events modelship generates, and the device's addresses and
+# session.update against its session code.
 # Usage: test/run.sh <modelship checkout with a .venv>
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -14,5 +15,8 @@ cd "$checkout"
 .venv/bin/python "$here/events.py" > "$out/events.jsonl"
 g++ -std=c++17 -Wall -I "$here/../components/realtime" "$here/parse_test.cpp" -o "$out/parse_test"
 "$out/parse_test" "$out/events.jsonl"
-PYTHONPATH=. .venv/bin/python "$here/session_check.py"
+g++ -std=c++17 -Wall -I "$here/../components/realtime" "$here/message_test.cpp" \
+  "$here/../components/realtime/session_message.cpp" -o "$out/message_test"
+"$out/message_test" > "$out/messages.txt"
+PYTHONPATH=. .venv/bin/python "$here/session_check.py" "$out/messages.txt"
 rm -rf "$out"

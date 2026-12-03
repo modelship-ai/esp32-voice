@@ -178,7 +178,15 @@ micro_wake_word:
 
 realtime:
   id: voice
-  url: !secret realtime_url
+  server: !secret realtime_server  # ws://host:8000/modelship/v1 or wss://api.openai.com/v1
+  model: assistant
+  # Optional; one that is left out takes the server's default:
+  # instructions: "You are a helpful voice assistant."
+  voice: af_heart  # a Kokoro voice; OpenAI has its own names
+  # language: en
+  # speed: 1.0
+  # max_output_tokens: 1000
+  # reasoning_effort: low
   microphone:
     microphone: i2s_mics
     channels: 0

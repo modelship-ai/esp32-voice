@@ -12,6 +12,7 @@
 
 #include "realtime_client.h"
 #include "reply_player.h"
+#include "settings.h"
 
 namespace esphome::realtime_voice {
 
@@ -27,7 +28,8 @@ class RealtimeVoice : public Component {
   void dump_config() override;
   float get_setup_priority() const override { return setup_priority::AFTER_CONNECTION; }
 
-  void set_url(const std::string &url) { this->url_ = url; }
+  // What to connect to and ask for; set before setup().
+  ::realtime::Settings &settings() { return this->settings_; }
   void set_microphone_source(microphone::MicrophoneSource *source) { this->mic_ = source; }
   void set_speaker(speaker::Speaker *speaker) { this->player_.set_speaker(speaker); }
   // Fires with "idle", "connecting", "listening", "thinking", "speaking" or "error".
@@ -51,7 +53,9 @@ class RealtimeVoice : public Component {
   ::realtime::Client client_;
   ReplyPlayer player_;
   microphone::MicrophoneSource *mic_{nullptr};
-  std::string url_;
+  ::realtime::Settings settings_;
+  std::string url_;             // made from the settings
+  std::string session_update_;  // made from the settings
   Trigger<std::string> state_trigger_;
   std::atomic<State> state_{State::IDLE};  // read on the microphone's task
   uint32_t deadline_{0};                   // millis() since entering the state
@@ -60,6 +64,7 @@ class RealtimeVoice : public Component {
   uint32_t speech_stopped_ms_{0};
   uint32_t progress_logged_ms_{0};
   bool response_done_{false};  // no more of the reply will arrive
+  bool unheard_{false};        // the server heard no words in the turn
   bool cut_short_{false};      // because the connection was lost
 };
 

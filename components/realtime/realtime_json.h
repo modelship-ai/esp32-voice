@@ -34,6 +34,16 @@ inline bool string_is(const char *value, const char *expected) {
   return std::strncmp(value, expected, len) == 0 && value[len] == '"';
 }
 
+// Whether any "key" in msg has the string value expected.
+inline bool has_value(const char *msg, const char *quoted_key, const char *expected) {
+  const size_t key_len = std::strlen(quoted_key);
+  for (const char *p = std::strstr(msg, quoted_key); p != nullptr; p = std::strstr(p + key_len, quoted_key)) {
+    if (string_is(string_value(p, quoted_key), expected))
+      return true;
+  }
+  return false;
+}
+
 // Copies the string starting at value into out (always terminated), for logging. \" and \\ are
 // unescaped and \n becomes a space; other escapes are kept as written.
 inline void copy_string(const char *value, char *out, size_t cap) {

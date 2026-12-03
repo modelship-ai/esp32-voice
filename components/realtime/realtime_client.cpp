@@ -22,10 +22,6 @@ static constexpr size_t FRAME_BYTES = 4096;          // one chunk in base64, wit
 static constexpr size_t MESSAGE_BYTES = 256 * 1024;  // the largest server event taken
 static constexpr size_t BASE64_PIECE = 4096;         // characters decoded at a time, a multiple of 4
 
-static const char SESSION_UPDATE[] =
-    "{\"type\":\"session.update\",\"session\":{\"type\":\"realtime\","
-    "\"audio\":{\"input\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000}},"
-    "\"output\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000}}}}}";
 static const char APPEND_HEAD[] = "{\"type\":\"input_audio_buffer.append\",\"audio\":\"";
 static const char APPEND_TAIL[] = "\"}";
 
@@ -47,7 +43,7 @@ bool Client::setup(uint32_t mic_rate) {
   return xTaskCreate(&Client::task, "rt_client", 8192, this, 5, nullptr) == pdPASS;
 }
 
-void Client::connect(const char *url) {
+void Client::connect(const char *url, const char *session_update) {
   xQueueReset(this->events_);
   this->sent_ = 0;
   this->dropped_ = 0;
@@ -55,6 +51,7 @@ void Client::connect(const char *url) {
   this->convert_us_ = 0;
   this->reply_bytes_ = 0;
   this->url_ = url;
+  this->session_update_ = session_update;
   this->mic_starts_at_ = this->mic_.mark();
   this->wanted_ = ++this->turns_;
 }
@@ -187,7 +184,12 @@ void Client::on_message() {
   } else if (string_is(type, "response.output_audio_transcript.done")) {
     this->emit(EventKind::ASSISTANT_TRANSCRIPT, string_value(this->message_, "\"transcript\""));
   } else if (string_is(type, "response.done")) {
-    this->emit(EventKind::RESPONSE_DONE);
+    if (has_value(this->message_, "\"status\"", "failed")) {
+      const char *why = string_value(this->message_, "\"message\"");
+      this->emit(EventKind::ERROR, why != nullptr ? why : string_value(this->message_, "\"code\""));
+    } else {
+      this->emit(EventKind::RESPONSE_DONE);
+    }
   } else if (string_is(type, "error") || string_is(type, "conversation.item.input_audio_transcription.failed")) {
     this->emit(EventKind::ERROR, string_value(this->message_, "\"message\""));
   }
@@ -239,7 +241,8 @@ void Client::send_next() {
   if (!this->connected_ || this->ws_ == nullptr)
     return;
   if (!this->configured_) {
-    this->configured_ = this->send_text(SESSION_UPDATE, sizeof(SESSION_UPDATE) - 1);
+    const char *update = this->session_update_;
+    this->configured_ = this->send_text(update, std::strlen(update));
     return;
   }
   const size_t len = this->mic_.read(this->mic_chunk_, this->chunk_bytes_);

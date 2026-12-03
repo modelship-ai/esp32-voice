@@ -6,6 +6,8 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
+#include "session_message.h"
+
 namespace esphome::realtime_voice {
 
 static const char *const TAG = "realtime";
@@ -14,10 +16,13 @@ static constexpr uint32_t CONNECT_MS = 7000;     // longer than the client's own
 static constexpr uint32_t NO_SPEECH_MS = 8000;   // connected, but nobody spoke
 static constexpr uint32_t SPEECH_MS = 35000;     // the server cuts a turn at 30 s
 static constexpr uint32_t ANSWER_MS = 30000;     // turn ended, no reply to play yet
+static constexpr uint32_t UNHEARD_MS = 5000;     // no words heard: a server may not answer that
 static constexpr uint32_t STALL_MS = 10000;      // speaking, and no audio moved
 static constexpr uint32_t PROGRESS_MS = 5000;    // how often a long reply is reported
 
 void RealtimeVoice::setup() {
+  this->url_ = ::realtime::connect_url(this->settings_);
+  this->session_update_ = ::realtime::session_update(this->settings_, ::realtime::REPLY_RATE);
   if (!this->client_.setup(this->mic_->get_audio_stream_info().get_sample_rate())) {
     ESP_LOGE(TAG, "Not enough memory for the audio buffers");
     this->mark_failed();
@@ -48,8 +53,9 @@ void RealtimeVoice::start() {
   this->speech_stopped_ms_ = 0;
   this->response_done_ = false;
   this->cut_short_ = false;
+  this->unheard_ = false;
   this->player_.reset();
-  this->client_.connect(this->url_.c_str());
+  this->client_.connect(this->url_.c_str(), this->session_update_.c_str());
   this->set_state(State::CONNECTING, CONNECT_MS);
   this->mic_->start();
 }
@@ -62,7 +68,11 @@ void RealtimeVoice::loop() {
     this->handle(event);
   if (this->state_ == State::THINKING || this->state_ == State::SPEAKING)
     this->play_reply();
-  if (this->state_ != State::IDLE && millis() - this->deadline_ > this->timeout_ms_)
+  if (this->state_ == State::IDLE || millis() - this->deadline_ <= this->timeout_ms_)
+    return;
+  if (this->unheard_ && this->state_ == State::THINKING)
+    this->finish("no words heard", false);
+  else
     this->finish("timed out", this->state_ != State::LISTENING);  // silence is no error
 }
 
@@ -124,6 +134,10 @@ void RealtimeVoice::handle(const ::realtime::Event &event) {
       break;
     case EventKind::USER_TRANSCRIPT:
       ESP_LOGI(TAG, "You said: %s", event.text);
+      if (event.text[0] == '\0' && this->state_ == State::THINKING) {
+        this->unheard_ = true;
+        this->set_state(State::THINKING, UNHEARD_MS);
+      }
       break;
     case EventKind::ASSISTANT_TRANSCRIPT:
       ESP_LOGI(TAG, "Answer: %s", event.text);

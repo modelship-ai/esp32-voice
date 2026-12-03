@@ -15,5 +15,10 @@ int main(int, char **argv) {
     if (!t) t = string_value(line.c_str(), "\"message\"");
     copy_string(t, out, sizeof(out));
     std::printf("%s | %s\n", kind, out);
+    if (std::string(kind) == "response.done") {
+      const bool failed = has_value(line.c_str(), "\"status\"", "failed");
+      assert(failed == (line.find("rate_limit_exceeded") != std::string::npos));
+      std::printf("  failed: %s\n", failed ? "yes" : "no");
+    }
   }
 }

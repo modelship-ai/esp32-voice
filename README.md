@@ -23,13 +23,14 @@ Leave out `--device` to update over Wi-Fi.
 | `voice-pe.yaml` | Voice PE hardware, wake word, lights, speaker and dial |
 | `components/realtime/realtime_json.h` | Reads server events; plain C++ |
 | `components/realtime/realtime_client.*` | WebSocket connection and audio sending, on its own task; plain ESP-IDF |
+| `components/realtime/settings.h`, `session_message.*` | What the owner chooses, and the address and `session.update` made from it; plain C++ |
 | `components/realtime/rate_converter.*` | Converts the microphone's rate to the 24 kHz the Realtime spec takes; plain C++ |
 | `components/realtime/resampler.*` | David Bryant's [audio-resampler](https://github.com/dbry/audio-resampler) at `004f8dc`, BSD (`RESAMPLER_LICENSE.txt`); changes are commented in the files |
 | `components/realtime/realtime_voice.*` | The ESPHome component: states and timeouts |
 | `components/realtime/reply_player.*` | Plays a reply through an ESPHome speaker |
 | `components/realtime/marked_ring.*` | The audio buffers, which drop what belongs to an earlier turn |
 | `server/assistant.yaml` | A modelship config with the pipeline the device uses |
-| `test/run.sh` | Tone test of the converter; checks the parsing and session settings against a modelship checkout |
+| `test/run.sh` | Tone test of the converter; checks the parsing, address and session settings against a modelship checkout |
 | `test/fake_device.py` | Does what the device does against a running modelship |
 
 Ring: blue listening, yellow thinking, green speaking, red an error (see `esphome logs`).
