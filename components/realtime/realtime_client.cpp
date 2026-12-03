@@ -217,9 +217,9 @@ void Client::switch_to(uint32_t turn) {
   config.task_stack = 6144;
   config.disable_auto_reconnect = true;  // a session that dropped has lost its conversation
   config.network_timeout_ms = 5000;  // under the owner's wait for CONNECTED
-  // No pings from here: modelship's web server drops a connection that pings it while it waits to send, as it
-  // does to a reader as slow as this one. It pings us, and the owner's timeouts cover a silent server.
-  config.ping_interval_sec = 24 * 3600;
+  config.ping_interval_sec = 15;
+  // A late pong is no reason to drop: it comes behind the reply audio not yet read. The owner's timeouts cover a
+  // silent server.
   config.disable_pingpong_discon = true;
   this->ws_ = esp_websocket_client_init(&config);
   if (this->ws_ != nullptr) {
