@@ -32,6 +32,12 @@ pipelines:
       llm: "qwen36"
       tts: "kokoro"
       session_defaults:
+        # a pause ends the turn only when the sentence sounds finished
+        audio:
+          input:
+            turn_detection:
+              type: semantic_vad
+              eagerness: high  # an unfinished sentence waits 2 s at most
         # the opening reaction asked for is also what gets the first sound out early
         instructions: >-
           You are a helpful, witty, and friendly AI voice assistant. Your personality should be warm and engaging,
