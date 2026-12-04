@@ -1,6 +1,6 @@
 #!/bin/sh
-# The rate converter's tone test, message parsing against events modelship generates, and the device's addresses and
-# session.update against its session code.
+# The rate converter's tone test, message parsing against events modelship generates, the device's addresses and
+# session.update against its session code, and the settings page's behaviour.
 # Usage: test/run.sh <modelship checkout with a .venv>
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -19,4 +19,11 @@ g++ -std=c++17 -Wall -I "$here/../components/realtime" "$here/message_test.cpp" 
   "$here/../components/realtime/session_message.cpp" -o "$out/message_test"
 "$out/message_test" > "$out/messages.txt"
 PYTHONPATH=. .venv/bin/python "$here/session_check.py" "$out/messages.txt"
+# the settings page, with ESPHome's include paths made up
+mkdir -p "$out/include/esphome/components"
+ln -s "$here/../components/realtime" "$out/include/esphome/components/realtime"
+admin="$here/../components/admin_page"
+g++ -std=c++17 -Wall -I "$out/include" -I "$admin" "$here/admin_test.cpp" "$admin/form.cpp" "$admin/login.cpp" \
+  "$admin/pages.cpp" "$admin/settings_codec.cpp" "$admin/settings_form.cpp" "$admin/site.cpp" -o "$out/admin_test"
+"$out/admin_test"
 rm -rf "$out"

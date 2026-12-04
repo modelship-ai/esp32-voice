@@ -16,6 +16,16 @@ uvx --python 3.12 --from esphome==2026.11.0b4 esphome run voice-pe.yaml --device
 
 Leave out `--device` to update over Wi-Fi.
 
+## Settings page
+
+`https://voice-pe-xxxxxx.local` (the log gives the name; the device's IP address works too). The certificate is the
+device's own, so the browser warns once. The first visit chooses the password; after that the page changes the server,
+key, model and assistant settings, and the next question uses them.
+
+The values in `voice-pe.yaml` are what a device starts with. Once the page has saved, the saved settings replace all
+of them, so editing the YAML changes nothing until the stored settings are erased. There is no factory reset yet: a
+forgotten password means erasing the device's storage over USB.
+
 ## Server
 
 `server` is the API's base address, `ws://…` or `wss://…`, and the device adds `/realtime?model=…`. `wss://` needs a
@@ -38,8 +48,11 @@ certificate of a public authority, so a self-signed one isn't accepted. An `api_
 | `components/realtime/realtime_voice.*` | The ESPHome component: states and timeouts |
 | `components/realtime/reply_player.*` | Plays a reply through an ESPHome speaker |
 | `components/realtime/marked_ring.*` | The audio buffers, which drop what belongs to an earlier turn |
+| `components/admin_page/site.*`, `pages.*`, `settings_form.*`, `login.*`, `form.*`, `settings_codec.*` | The settings page: what each request gets, its HTML, checks, login and storage format; plain C++ |
+| `components/admin_page/web_server.*`, `store.*`, `password.*`, `certificate.*` | HTTPS and the port 80 redirect, flash storage, password hash and certificate; ESP-IDF |
+| `components/admin_page/admin_page.*` | The ESPHome component that ties the page to the voice |
 | `server/assistant.yaml` | A modelship config with the pipeline the device uses |
-| `test/run.sh` | Tone test of the converter; checks the parsing, address and session settings against a modelship checkout |
+| `test/run.sh` | Tone test of the converter; checks the parsing, address and session settings against a modelship checkout, and the settings page's behaviour |
 | `test/fake_device.py` | Does what the device does against a running modelship |
 
 Ring: blue listening, yellow thinking, green speaking, red an error (see `esphome logs`).

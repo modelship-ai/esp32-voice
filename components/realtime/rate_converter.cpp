@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "resampler.h"
+
 namespace realtime {
 
 static constexpr int TAPS = 32;
@@ -11,10 +13,18 @@ static constexpr int FILTERS = 64;
 static constexpr double ANTI_ALIAS = 0.9;  // of the output's Nyquist frequency, when converting down
 static constexpr float FULL_SCALE = 32768.0f;
 
+static Resample *resample(void *resampler) { return static_cast<Resample *>(resampler); }
+
+RateConverter::~RateConverter() {
+  if (this->resampler_ != nullptr)
+    resampleFree(resample(this->resampler_));
+}
+
 bool RateConverter::setup(uint32_t in_rate, uint32_t out_rate) {
   if (in_rate == 0 || out_rate == 0)
     return false;
-  resampleFree(this->resampler_);
+  if (this->resampler_ != nullptr)
+    resampleFree(resample(this->resampler_));
   this->resampler_ = nullptr;
   this->ratio_ = static_cast<double>(out_rate) / in_rate;
   if (in_rate == out_rate)
@@ -26,7 +36,7 @@ bool RateConverter::setup(uint32_t in_rate, uint32_t out_rate) {
 
 void RateConverter::reset() {
   if (this->resampler_ != nullptr)
-    resampleReset(this->resampler_);
+    resampleReset(resample(this->resampler_));
 }
 
 size_t RateConverter::convert(const int16_t *in, size_t count, int16_t *out, size_t room) {
@@ -43,7 +53,7 @@ size_t RateConverter::convert(const int16_t *in, size_t count, int16_t *out, siz
     size_t used = 0;
     // a full out_ stops the resampler early, so it takes the block in as many calls as it needs
     while (used < block) {
-      const ResampleResult result = resampleProcessInterleaved(this->resampler_, this->in_ + used, block - used,
+      const ResampleResult result = resampleProcessInterleaved(resample(this->resampler_), this->in_ + used, block - used,
                                                                this->out_, BLOCK, this->ratio_);
       used += result.input_used;
       for (size_t i = 0; i < result.output_generated && written < room; i++) {

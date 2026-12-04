@@ -35,13 +35,14 @@ bool Client::setup(uint32_t mic_rate) {
   if (!this->mic_.setup(MIC_RING_SECONDS * mic_rate * sizeof(int16_t)) || !this->reply_.setup(REPLY_RING_BYTES))
     return false;
   this->events_ = xQueueCreate(16, sizeof(Event));
+  this->target_lock_ = xSemaphoreCreateMutex();
   this->message_ = static_cast<char *>(heap_caps_malloc(MESSAGE_BYTES + 1, MALLOC_CAP_SPIRAM));
   this->frame_ = static_cast<char *>(heap_caps_malloc(FRAME_BYTES, MALLOC_CAP_SPIRAM));
   this->pcm_ = static_cast<int16_t *>(heap_caps_malloc(PCM_SAMPLES * sizeof(int16_t), MALLOC_CAP_SPIRAM));
   this->mic_chunk_ = static_cast<uint8_t *>(heap_caps_malloc(this->chunk_bytes_, MALLOC_CAP_SPIRAM));
   this->decoded_ = static_cast<uint8_t *>(heap_caps_malloc(BASE64_PIECE / 4 * 3, MALLOC_CAP_SPIRAM));
-  if (this->events_ == nullptr || this->message_ == nullptr || this->frame_ == nullptr || this->pcm_ == nullptr ||
-      this->mic_chunk_ == nullptr || this->decoded_ == nullptr)
+  if (this->events_ == nullptr || this->target_lock_ == nullptr || this->message_ == nullptr || this->frame_ == nullptr ||
+      this->pcm_ == nullptr || this->mic_chunk_ == nullptr || this->decoded_ == nullptr)
     return false;
   return xTaskCreate(&Client::task, "rt_client", 8192, this, 5, nullptr) == pdPASS;
 }
@@ -53,7 +54,9 @@ void Client::connect(const Target &target) {
   this->oversize_ = 0;
   this->convert_us_ = 0;
   this->reply_bytes_ = 0;
-  this->target_ = &target;
+  xSemaphoreTake(this->target_lock_, portMAX_DELAY);
+  this->next_target_ = target;
+  xSemaphoreGive(this->target_lock_);
   this->mic_starts_at_ = this->mic_.mark();
   this->wanted_ = ++this->turns_;
 }
@@ -216,10 +219,12 @@ void Client::switch_to(uint32_t turn) {
   this->close_code_ = 0;
 
   esp_websocket_client_config_t config = {};
-  const Target *target = this->target_;
-  config.uri = target->url.c_str();
-  if (!target->headers.empty())
-    config.headers = target->headers.c_str();
+  xSemaphoreTake(this->target_lock_, portMAX_DELAY);
+  this->target_ = this->next_target_;
+  xSemaphoreGive(this->target_lock_);
+  config.uri = this->target_.url.c_str();
+  if (!this->target_.headers.empty())
+    config.headers = this->target_.headers.c_str();
   config.crt_bundle_attach = esp_crt_bundle_attach;  // for wss://
   config.buffer_size = 4096;
   config.task_stack = 6144;
@@ -247,7 +252,7 @@ void Client::send_next() {
   if (!this->connected_ || this->ws_ == nullptr)
     return;
   if (!this->configured_) {
-    const std::string &update = this->target_.load()->session_update;
+    const std::string &update = this->target_.session_update;
     this->configured_ = this->send_text(update.data(), update.size());
     return;
   }

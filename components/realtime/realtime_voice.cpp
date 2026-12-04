@@ -18,6 +18,11 @@ static constexpr uint32_t UNHEARD_MS = 5000;     // no words heard: a server may
 static constexpr uint32_t STALL_MS = 10000;      // speaking, and no audio moved
 static constexpr uint32_t PROGRESS_MS = 5000;    // how often a long reply is reported
 
+void RealtimeVoice::configure(const ::realtime::Settings &settings) {
+  this->settings_ = settings;
+  this->target_ = ::realtime::make_target(this->settings_, ::realtime::REPLY_RATE);
+}
+
 void RealtimeVoice::setup() {
   this->target_ = ::realtime::make_target(this->settings_, ::realtime::REPLY_RATE);
   if (!this->client_.setup(this->mic_->get_audio_stream_info().get_sample_rate())) {
@@ -144,7 +149,7 @@ void RealtimeVoice::handle(const ::realtime::Event &event) {
       break;
     case EventKind::ERROR:
       ESP_LOGE(TAG, "Server error: %s", event.text);
-      this->finish("server error", true);
+      this->finish("server error", true, event.text);
       break;
     case EventKind::DISCONNECTED:
       if (this->response_done_)
@@ -155,7 +160,8 @@ void RealtimeVoice::handle(const ::realtime::Event &event) {
         this->response_done_ = this->cut_short_ = true;  // play what is here
         break;
       }
-      this->finish(this->state_ == State::CONNECTING ? "could not reach the server" : "disconnected", true);
+      this->finish(this->state_ == State::CONNECTING ? "could not reach the server" : "disconnected", true,
+                   event.text);
       break;
   }
 }
@@ -171,8 +177,12 @@ void RealtimeVoice::set_state(State state, uint32_t timeout_ms) {
   this->state_trigger_.trigger(NAMES[static_cast<uint8_t>(state)]);
 }
 
-void RealtimeVoice::finish(const char *why, bool failed) {
+void RealtimeVoice::finish(const char *why, bool failed, const char *detail) {
   this->state_ = State::IDLE;
+  if (failed)
+    this->last_problem_ = detail != nullptr ? std::string(why) + ": " + detail : std::string(why);
+  else if (this->player_.done())
+    this->last_problem_.clear();  // the server answers again
   this->mic_->stop();
   const ::realtime::Stats stats = this->client_.stats();
   ESP_LOGI(TAG,

@@ -29,8 +29,12 @@ class RealtimeVoice : public Component {
   void dump_config() override;
   float get_setup_priority() const override { return setup_priority::AFTER_CONNECTION; }
 
-  // What to connect to and ask for; set before setup().
+  // What to connect to and ask for: the YAML's, set before setup().
   ::realtime::Settings &settings() { return this->settings_; }
+  // Replaces the settings; the next turn uses them. Main loop only.
+  void configure(const ::realtime::Settings &settings);
+  // Why the last turn failed, empty once one is answered. Main loop only.
+  const std::string &last_problem() const { return this->last_problem_; }
   void set_microphone_source(microphone::MicrophoneSource *source) { this->mic_ = source; }
   void set_speaker(speaker::Speaker *speaker) { this->player_.set_speaker(speaker); }
   // Fires with "idle", "connecting", "listening", "thinking", "speaking" or "error".
@@ -45,7 +49,8 @@ class RealtimeVoice : public Component {
  protected:
   void handle(const ::realtime::Event &event);
   void set_state(State state, uint32_t timeout_ms);
-  void finish(const char *why, bool failed);
+  // detail: what the server or the connection said, kept for last_problem().
+  void finish(const char *why, bool failed, const char *detail = nullptr);
   void play_reply();
   void log_progress();
   // Whether the microphone's audio belongs to the turn.
@@ -56,6 +61,7 @@ class RealtimeVoice : public Component {
   microphone::MicrophoneSource *mic_{nullptr};
   ::realtime::Settings settings_;
   ::realtime::Target target_;  // made from the settings
+  std::string last_problem_;
   Trigger<std::string> state_trigger_;
   std::atomic<State> state_{State::IDLE};  // read on the microphone's task
   uint32_t deadline_{0};                   // millis() since entering the state

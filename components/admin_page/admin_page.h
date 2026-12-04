@@ -1,0 +1,47 @@
+#pragma once
+
+// The ESPHome side of the settings page: loads what is stored, serves the page and hands what it saves to the
+// voice. The page runs on the web server's task, the voice on the main loop; they meet only here.
+
+#include <memory>
+#include <string>
+
+#include "esphome/components/realtime/realtime_voice.h"
+#include "esphome/core/component.h"
+#include "esphome/core/helpers.h"
+
+#include "certificate.h"
+#include "site.h"
+
+namespace esphome::admin_page {
+
+class AdminPage : public Component, public ::admin::SiteHost {
+ public:
+  void set_voice(realtime_voice::RealtimeVoice *voice) { this->voice_ = voice; }
+  void setup() override;
+  void loop() override;
+  void dump_config() override;
+  float get_setup_priority() const override { return setup_priority::AFTER_WIFI; }
+
+  // SiteHost, on the web server's task
+  bool has_password() override { return !this->password_.empty(); }
+  bool set_password(const std::string &password) override;
+  bool check_password(const std::string &password) override;
+  bool save_settings(const ::realtime::Settings &settings) override;
+  std::string last_problem() override;
+  std::string random_token() override;
+  int64_t now_ms() override;
+
+ protected:
+  realtime_voice::RealtimeVoice *voice_{nullptr};
+  std::unique_ptr<::admin::Site> site_;
+  ::admin::Certificate certificate_;
+  std::string password_;  // the stored record, empty before the first visit; the web server's after setup()
+
+  Mutex lock_;  // guards what follows
+  ::realtime::Settings saved_;
+  bool has_saved_{false};  // the voice has not taken saved_ yet
+  std::string problem_;
+};
+
+}  // namespace esphome::admin_page

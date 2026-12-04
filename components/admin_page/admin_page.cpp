@@ -1,0 +1,95 @@
+#include "admin_page.h"
+
+#include <cstdio>
+
+#include <esp_random.h>
+#include <esp_timer.h>
+
+#include "esphome/core/application.h"
+#include "esphome/core/log.h"
+
+#include "password.h"
+#include "settings_codec.h"
+#include "store.h"
+#include "web_server.h"
+
+namespace esphome::admin_page {
+
+static const char *const TAG = "admin";
+
+void AdminPage::setup() {
+  // saved settings replace the YAML's, all of them
+  std::string stored;
+  ::realtime::Settings settings = this->voice_->settings();
+  if (::admin::store_read("settings", stored)) {
+    if (::admin::decode_settings(stored, settings))
+      this->voice_->configure(settings);
+    else
+      ESP_LOGE(TAG, "The stored settings can't be read; using the built-in ones");
+  }
+  ::admin::store_read("password", this->password_);
+  this->site_ = std::make_unique<::admin::Site>(*this, settings);
+  if (!::admin::device_certificate(this->certificate_) ||
+      !::admin::start_web_servers(*this->site_, this->certificate_))
+    this->mark_failed();
+}
+
+void AdminPage::loop() {
+  LockGuard guard(this->lock_);
+  if (this->has_saved_) {
+    this->voice_->configure(this->saved_);
+    this->has_saved_ = false;
+    ESP_LOGI(TAG, "New settings in use");
+  }
+  if (this->problem_ != this->voice_->last_problem())
+    this->problem_ = this->voice_->last_problem();
+}
+
+void AdminPage::dump_config() {
+  ESP_LOGCONFIG(TAG, "Settings page: https://%s.local, password %s", App.get_name().c_str(),
+                this->password_.empty() ? "not set yet" : "set");
+}
+
+bool AdminPage::set_password(const std::string &password) {
+  const std::string record = ::admin::password_record(password);
+  if (record.empty() || !::admin::store_write("password", record))
+    return false;
+  this->password_ = record;
+  ESP_LOGI(TAG, "The page's password is set");
+  return true;
+}
+
+bool AdminPage::check_password(const std::string &password) {
+  const bool matches = ::admin::password_matches(this->password_, password);
+  if (!matches)
+    ESP_LOGW(TAG, "Wrong password on the page");
+  return matches;
+}
+
+bool AdminPage::save_settings(const ::realtime::Settings &settings) {
+  if (!::admin::store_write("settings", ::admin::encode_settings(settings)))
+    return false;
+  LockGuard guard(this->lock_);
+  this->saved_ = settings;
+  this->has_saved_ = true;
+  return true;
+}
+
+std::string AdminPage::last_problem() {
+  LockGuard guard(this->lock_);
+  return this->problem_;
+}
+
+std::string AdminPage::random_token() {
+  std::string token;
+  for (int word = 0; word < 4; word++) {
+    char hex[9];
+    std::snprintf(hex, sizeof(hex), "%08lx", static_cast<unsigned long>(esp_random()));
+    token += hex;
+  }
+  return token;
+}
+
+int64_t AdminPage::now_ms() { return esp_timer_get_time() / 1000; }
+
+}  // namespace esphome::admin_page

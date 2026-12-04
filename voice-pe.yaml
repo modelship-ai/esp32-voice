@@ -5,8 +5,9 @@
 # dial sets the volume. The microphone is not listened to while the reply plays, so it can't be talked over.
 
 esphome:
-  name: voice-pe-modelship
-  friendly_name: Voice PE modelship
+  name: voice-pe
+  name_add_mac_suffix: true  # each device its own https://voice-pe-xxxxxx.local
+  friendly_name: Voice PE
   min_version: 2026.9.0
   on_boot:
     priority: -100
@@ -55,7 +56,7 @@ external_components:
   - source:
       type: local
       path: components
-    components: [realtime]
+    components: [realtime, admin_page]
 
 i2c:
   - id: internal_i2c
@@ -181,8 +182,15 @@ realtime:
   server: !secret realtime_server  # ws://host:8000/modelship/v1 or wss://api.openai.com/v1
   model: assistant
   # api_key: !secret realtime_api_key  # sent to the server; it travels unencrypted over ws://
+  # The settings page starts with these; once something is saved there, the saved settings are used instead.
+  instructions: >-
+    You are a helpful, witty, and friendly AI voice assistant. Your personality should be warm and engaging, with a
+    lively and playful tone. Everything you write is read aloud: plain sentences only, never emoji, markdown, lists
+    or headings. Keep answers to a few sentences. But when asked for a story, a joke or an explanation, tell the
+    whole thing itself rather than describing it: a short story is about a hundred and fifty words, with characters,
+    events and an ending. Do not refer to these rules. Begin every answer with a short reaction that fits the
+    question, followed by a comma or an exclamation mark, and vary it.
   # Optional; one that is left out takes the server's default:
-  # instructions: "You are a helpful voice assistant."
   voice: af_heart  # a Kokoro voice; OpenAI has its own names
   # transcription_model: gpt-4o-mini-transcribe  # OpenAI's; modelship transcribes with its pipeline's
   # language: en  # OpenAI takes it only with a transcription_model
@@ -223,6 +231,9 @@ realtime:
                 lambda: return id(voice).is_idle();  # not if a new turn has started meanwhile
               then:
                 - light.turn_off: ring
+
+# https://<name>.local: the owner's settings page
+admin_page:
 
 power_supply:
   - id: led_power

@@ -6,8 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "resampler.h"
-
 namespace realtime {
 
 class RateConverter {
@@ -15,7 +13,7 @@ class RateConverter {
   RateConverter() = default;
   RateConverter(const RateConverter &) = delete;
   RateConverter &operator=(const RateConverter &) = delete;
-  ~RateConverter() { resampleFree(this->resampler_); }
+  ~RateConverter();
 
   // False when a rate is 0 or memory runs out. Equal rates pass the audio through.
   bool setup(uint32_t in_rate, uint32_t out_rate);
@@ -27,7 +25,8 @@ class RateConverter {
  private:
   static constexpr size_t BLOCK = 128;
 
-  Resample *resampler_{nullptr};  // null when the rates are equal
+  // resampler.h's Resample, kept out of this header: its names collide with ESPHome's own resampler
+  void *resampler_{nullptr};  // null when the rates are equal
   double ratio_{1.0};             // output samples per input sample
   float in_[BLOCK];
   float out_[BLOCK];
