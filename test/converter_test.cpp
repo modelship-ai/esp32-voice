@@ -1,8 +1,7 @@
-// Tone test of the rate converter. With "--convert RATE" it converts raw PCM16 from stdin to 24 kHz on stdout.
+// Tone test of the rate converter.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <vector>
 
 #include "rate_converter.h"
@@ -58,16 +57,7 @@ static double level_db(const std::vector<int16_t> &out) {
   return 10 * std::log10(sum / (out.size() - 200) / (16000.0 * 16000 / 2) + 1e-12);
 }
 
-int main(int argc, char **argv) {
-  if (argc == 3 && std::strcmp(argv[1], "--convert") == 0) {
-    std::vector<int16_t> in;
-    int16_t sample;
-    while (std::fread(&sample, sizeof(sample), 1, stdin) == 1)
-      in.push_back(sample);
-    const auto out = convert(std::atoi(argv[2]), in);
-    std::fwrite(out.data(), sizeof(int16_t), out.size(), stdout);
-    return 0;
-  }
+int main() {
   bool ok = true;
   for (uint32_t rate : {8000u, 11025u, 16000u, 22050u, 24000u, 32000u, 44100u, 48000u}) {
     for (double hz : {300.0, 1000.0, 3000.0}) {

@@ -62,7 +62,7 @@ std::string check(const Settings &settings) {
       effort != "xhigh")
     return "Pick a reasoning effort from the list.";
   const std::string &detection = settings.turn_detection, &eagerness = settings.eagerness;
-  if (!detection.empty() && detection != "server_vad" && detection != "semantic_vad")
+  if (detection != "server_vad" && detection != "semantic_vad")
     return "Pick how a turn ends from the list.";
   if (!eagerness.empty() && eagerness != "low" && eagerness != "medium" && eagerness != "high" && eagerness != "auto")
     return "Pick an eagerness from the list.";
@@ -70,6 +70,11 @@ std::string check(const Settings &settings) {
 }
 
 }  // namespace
+
+void choose_turn_detection(Settings &settings) {
+  if (settings.turn_detection.empty())
+    settings.turn_detection = "semantic_vad";
+}
 
 std::string apply_settings_form(const Fields &fields, const Settings &current, Settings &out) {
   out = Settings();
@@ -81,6 +86,7 @@ std::string apply_settings_form(const Fields &fields, const Settings &current, S
   out.language = trimmed(field(fields, "language"));
   out.reasoning_effort = trimmed(field(fields, "reasoning_effort"));
   out.turn_detection = trimmed(field(fields, "turn_detection"));
+  choose_turn_detection(out);
   out.eagerness = trimmed(field(fields, "eagerness"));
 
   const std::string typed_key = trimmed(field(fields, "api_key"));

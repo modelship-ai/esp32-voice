@@ -17,6 +17,7 @@
 #include "hotspot_site.h"
 #include "log_keeper.h"
 #include "site.h"
+#include "wake_models.h"
 #include "wifi_link.h"
 
 namespace esphome::admin_page {
@@ -26,8 +27,11 @@ class AdminPage : public Component, public ::admin::SiteHost, public ::admin::Ho
   void set_voice(realtime_voice::RealtimeVoice *voice) { this->voice_ = voice; }
   void set_log_keeper(LogKeeper *logs) { this->logs_ = logs; }
   void set_wifi_link(WifiLink *wifi) { this->wifi_ = wifi; }
-  // Runs on the main loop with the wake word and sensitivity to use, at start and after each save.
-  Trigger<std::string, std::string> *get_wake_trigger() { return &this->wake_trigger_; }
+  // The board's: set before setup().
+  void set_title(const char *title) { this->title_ = title; }
+  void set_button_name(const char *name) { this->button_name_ = name; }
+  void set_hotspot_address(uint8_t a, uint8_t b, uint8_t c, uint8_t d);
+  WakeModels &wake_models() { return this->wake_models_; }
   void setup() override;
   void loop() override;
   void dump_config() override;
@@ -60,7 +64,11 @@ class AdminPage : public Component, public ::admin::SiteHost, public ::admin::Ho
   realtime_voice::RealtimeVoice *voice_{nullptr};
   LogKeeper *logs_{nullptr};
   WifiLink *wifi_{nullptr};
-  Trigger<std::string, std::string> wake_trigger_;
+  WakeModels wake_models_;
+  const char *title_{""};
+  const char *button_name_{"button"};
+  uint8_t hotspot_bytes_[4]{};  // the device's address on its hotspot
+  std::string hotspot_address_;  // the same, as text
   std::unique_ptr<::admin::Site> site_;
   std::unique_ptr<::admin::HotspotSite> hotspot_site_;
   std::atomic<bool> hotspot_up_{false};  // for the name server's task
@@ -71,7 +79,7 @@ class AdminPage : public Component, public ::admin::SiteHost, public ::admin::Ho
   ::realtime::Settings saved_;
   bool has_saved_{false};  // the voice has not taken saved_ yet
   ::admin::Behaviour behaviour_;
-  bool has_behaviour_{true};  // the voice and the wake word's models have not been given behaviour_ yet
+  bool has_behaviour_{true};  // the voice and the wake models have not been given behaviour_ yet
   std::string problem_;
 };
 

@@ -2,7 +2,6 @@
 
 #include <esp_timer.h>
 
-#include "esphome/components/wifi/wifi_component.h"
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -65,11 +64,22 @@ bool WifiLink::hotspot() const {
   return wifi->is_ap_active() && !wifi->is_connected();
 }
 
-void WifiLink::copy_results() {
-  auto *wifi = wifi::global_wifi_component;
+void WifiLink::setup() { wifi::global_wifi_component->add_scan_results_listener(this); }
+
+// The list is copied only here: a copy takes internal memory, which is short.
+void WifiLink::on_wifi_scan_results(const wifi::wifi_scan_vector_t<wifi::WiFiScanResult> &results) {
   std::vector<::admin::Network> seen;
-  for (const auto &result : wifi->get_scan_result())
+  for (const auto &result : results)
     seen.push_back({std::string(result.get_ssid().c_str()), result.get_rssi(), result.get_with_auth()});
+  if (seen.empty())
+    return;  // the last list stays
+  std::vector<::admin::Network> tidied = ::admin::tidy_networks(seen);
+  LockGuard guard(this->lock_);
+  this->networks_ = std::move(tidied);
+}
+
+void WifiLink::copy_status() {
+  auto *wifi = wifi::global_wifi_component;
   ::admin::WifiStatus status;
   if (wifi->is_connected()) {
     char ssid[wifi::SSID_BUFFER_SIZE];
@@ -86,8 +96,6 @@ void WifiLink::copy_results() {
   }
   LockGuard guard(this->lock_);
   this->status_ = status;
-  if (!seen.empty())  // between scans the list is empty: the last one stays
-    this->networks_ = ::admin::tidy_networks(seen);
 }
 
 // Scanning without breaking what the Wi-Fi component is doing.
@@ -131,7 +139,7 @@ void WifiLink::loop() {
     this->scan();
   if (millis() - this->copied_ms_ >= COPY_MS) {
     this->copied_ms_ = millis();
-    this->copy_results();
+    this->copy_status();
   }
 }
 

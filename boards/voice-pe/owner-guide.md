@@ -41,7 +41,7 @@ often misses you, choose a higher sensitivity; if it wakes by mistake, a lower o
 | Ring | Meaning |
 |---|---|
 | Blue | Listening |
-| Dim blue | Listening for your reply: just talk |
+| Dim blue | Listening for your reply, if you turned that on |
 | Yellow | Thinking |
 | Green | Speaking |
 | Red, briefly | Something failed. **Settings** says what |
@@ -54,16 +54,19 @@ often misses you, choose a higher sensitivity; if it wakes by mistake, a lower o
 
 ## Conversations
 
-After a reply the ring turns dim blue for a few seconds: answer without the wake word. Say nothing and it stops
-listening.
+It remembers the conversation for 5 minutes after the last reply, so "tell me more" still works. Anyone who wakes it
+within that time joins the same conversation.
 
-It remembers the conversation for 5 minutes after the last reply, so "tell me more" still works. To make it forget at
-once, press the button while the ring is dim blue. Anyone who wakes it within that time joins the same conversation.
-**Settings** changes how long it remembers, or turns off listening again. Saving settings also starts afresh.
+To answer without the wake word, turn on **Listen again after a reply** under **Conversation** on **Settings**. The ring
+then turns dim blue for a few seconds after a reply: just talk. Say nothing and it stops listening. Press the button
+while the ring is dim blue to make it forget the conversation at once.
+
+**Settings** also changes how long it remembers. Saving settings starts afresh.
 
 ## The settings page
 
-- **Settings:** server, model, API key, how the assistant should behave, its voice, when your turn ends, the conversation, the wake word.
+- **Settings:** server, model, API key, the wake word, the voice, the conversation, when your turn ends. **Advanced** holds
+  how the assistant should behave (the system prompt).
 - **Wi-Fi:** move it to another network.
 - **Logs:** what it heard and answered, and any errors. Cleared when it restarts.
 - **Device:** change your password; firmware version.

@@ -15,7 +15,7 @@ std::string since_start(uint32_t ms) {
 }
 
 void logs_start(PageWriter &out, const DeviceInfo &info) {
-  begin_page(out, "Logs", styles::LOGS);
+  begin_page(out, info, "Logs", styles::LOGS);
   page_header(out, info, Section::LOGS);
   out.raw("<div class=logs>");
 }

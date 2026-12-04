@@ -1,0 +1,35 @@
+# esp32-voice on the Home Assistant Voice PE: firmware that talks straight to a Realtime API server, which can be
+# modelship, OpenAI, or any other that speaks it. Hardware settings are from esphome/home-assistant-voice-pe 26.11.0.
+#
+# The wake word or the centre button starts a conversation; it can listen again after a reply, if set to. The wake
+# word or the button interrupts a reply. The microphone is not listened to while the reply plays.
+
+esphome:
+  name: voice-pe
+  name_add_mac_suffix: true  # each device its own https://voice-pe-xxxxxx.local
+  friendly_name: Voice PE
+  project:
+    name: modelship.esp32-voice
+    version: 0.1.0  # shown on the settings page
+  min_version: 2026.9.0
+
+packages:
+  network: !include ../../common/network.yaml
+  assistant: !include ../../common/assistant.yaml
+  hardware: !include hardware.yaml
+  audio: !include audio.yaml
+  controls: !include controls.yaml
+  wake_words: !include wake_words.yaml
+  ring: !include ring.yaml
+
+# this repository's own
+external_components:
+  - source:
+      type: local
+      path: ../../components
+    components: [realtime, admin_page]
+
+# what the pages call this board and its button
+admin_page:
+  title: Voice PE
+  button_name: centre button

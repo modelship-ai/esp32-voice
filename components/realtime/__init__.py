@@ -1,4 +1,4 @@
-"""`realtime:` — one turn at a time with an OpenAI Realtime compatible server: microphone up, reply on the speaker."""
+"""`realtime:` — conversations with an OpenAI Realtime compatible server: microphone up, reply on the speaker."""
 
 from esphome import automation
 import esphome.codegen as cg

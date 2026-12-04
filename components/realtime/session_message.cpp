@@ -139,6 +139,10 @@ std::string clear_message() { return device_event("input_audio_buffer.clear").js
 
 std::string cancel_message() { return device_event("response.cancel").json(); }
 
+std::string commit_message() { return device_event("input_audio_buffer.commit").json(); }
+
+std::string response_message() { return device_event("response.create").json(); }
+
 std::string truncate_message(const std::string &item_id, uint32_t audio_end_ms) {
   return device_event("conversation.item.truncate")
       .text("item_id", item_id)

@@ -1,5 +1,6 @@
 #include "admin_page.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <ctime>
 
@@ -7,6 +8,7 @@
 #include <esp_heap_caps.h>
 #include <esp_random.h>
 #include <esp_timer.h>
+#include <soc/soc_caps.h>
 
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
@@ -15,6 +17,7 @@
 #include "dns_server.h"
 #include "password.h"
 #include "settings_codec.h"
+#include "settings_form.h"
 #include "store.h"
 #include "web_server.h"
 
@@ -22,29 +25,34 @@ namespace esphome::admin_page {
 
 static const char *const TAG = "admin";
 
-// the device's address on its hotspot, as the wifi: ap: settings give it
-static const char *const HOTSPOT_ADDRESS = "192.168.7.1";
-static const uint8_t HOTSPOT_BYTES[4] = {192, 168, 7, 1};
+void AdminPage::set_hotspot_address(uint8_t a, uint8_t b, uint8_t c, uint8_t d) {
+  const uint8_t bytes[4] = {a, b, c, d};
+  char text[16];
+  std::snprintf(text, sizeof(text), "%u.%u.%u.%u", a, b, c, d);
+  std::copy(bytes, bytes + 4, this->hotspot_bytes_);
+  this->hotspot_address_ = text;
+}
 
 void AdminPage::setup() {
   // saved settings replace the YAML's, all of them
   std::string stored;
   ::realtime::Settings settings = this->voice_->settings();
-  if (::admin::store_read("settings", stored)) {
-    if (::admin::decode_settings(stored, settings))
-      this->voice_->configure(settings);
-    else
-      ESP_LOGE(TAG, "The stored settings can't be read; using the built-in ones");
-  }
+  if (::admin::store_read("settings", stored) && !::admin::decode_settings(stored, settings))
+    ESP_LOGE(TAG, "The stored settings can't be read; using the built-in ones");
+  ::admin::choose_turn_detection(settings);
+  this->voice_->configure(settings);
+  const ::admin::WakeWords &wake_words = this->wake_models_.choices();
+  this->behaviour_ = ::admin::default_behaviour(wake_words);
   // stored as "wake" since it held only that
-  if (::admin::store_read("wake", stored) && !::admin::decode_behaviour(stored, this->behaviour_))
+  if (::admin::store_read("wake", stored) && !::admin::decode_behaviour(stored, wake_words, this->behaviour_))
     ESP_LOGE(TAG, "The stored wake word and conversation can't be read; using the built-in ones");
   ::admin::store_read("password", this->password_);
   this->site_ = std::make_unique<::admin::Site>(*this, settings, this->behaviour_);
-  this->hotspot_site_ = std::make_unique<::admin::HotspotSite>(*this, HOTSPOT_ADDRESS);
-  if (!::admin::device_certificate(this->certificate_) ||
-      !::admin::start_web_servers(*this->site_, *this->hotspot_site_, HOTSPOT_ADDRESS, this->certificate_) ||
-      !::admin::start_dns_server(this->hotspot_up_, HOTSPOT_BYTES))
+  this->hotspot_site_ = std::make_unique<::admin::HotspotSite>(*this, this->hotspot_address_.c_str());
+  if (!::admin::device_certificate(App.get_name().c_str(), this->certificate_) ||
+      !::admin::start_web_servers(*this->site_, *this->hotspot_site_, this->hotspot_address_.c_str(),
+                                  this->certificate_) ||
+      !::admin::start_dns_server(this->hotspot_up_, this->hotspot_bytes_))
     this->mark_failed();
 }
 
@@ -71,7 +79,7 @@ void AdminPage::apply_behaviour_() {
     this->has_behaviour_ = false;
   }
   this->voice_->set_conversation(behaviour.follows_up(), behaviour.memory_ms());
-  this->wake_trigger_.trigger(behaviour.wake_word, behaviour.sensitivity);
+  this->wake_models_.use(behaviour.wake_word, behaviour.sensitivity);
   ESP_LOGI(TAG, "Wake word %s, sensitivity %s; listening again %s, conversations kept %s min",
            behaviour.wake_word.c_str(), behaviour.sensitivity.c_str(), behaviour.follow_up.c_str(),
            behaviour.memory.c_str());
@@ -153,12 +161,18 @@ int64_t AdminPage::now_ms() { return esp_timer_get_time() / 1000; }
   esp_chip_info_t chip;
   esp_chip_info(&chip);
   char model[32];
-  std::snprintf(model, sizeof(model), "ESP32-S3 rev%d.%d", chip.revision / 100, chip.revision % 100);
+  std::snprintf(model, sizeof(model), "%s rev%d.%d", ESPHOME_VARIANT, chip.revision / 100, chip.revision % 100);
   info.chip = model;
   info.uptime_s = esp_timer_get_time() / 1000000;
   info.internal_free_kb = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024;
   info.internal_lowest_kb = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024;
   info.psram_free_kb = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024;
+  info.title = this->title_;
+  info.button_name = this->button_name_;
+#if SOC_WIFI_SUPPORT_5G
+  info.five_ghz = true;
+#endif
+  info.wake_words = this->wake_models_.choices();
   return info;
 }
 

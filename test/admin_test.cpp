@@ -13,6 +13,7 @@
 #include "wifi_pages.h"
 #include "pending_wifi.h"
 #include "settings_codec.h"
+#include "settings_form.h"
 #include "site.h"
 
 using admin::Request;
@@ -51,7 +52,7 @@ struct Device : admin::SiteHost, admin::HotspotHost {
     saves++;
     return true;
   }
-  admin::Behaviour behaviour;
+  admin::Behaviour behaviour{"okay_nabu"};
   bool save_behaviour(const admin::Behaviour &value) override {
     behaviour = value;
     return true;
@@ -59,7 +60,12 @@ struct Device : admin::SiteHost, admin::HotspotHost {
   std::string last_problem() override { return problem; }
   std::string random_token() override { return "token" + std::to_string(++tokens); }
   int64_t now_ms() override { return now; }
-  admin::DeviceInfo info() override { return {"voice-pe-abc123", "9.8.7", "some day", "es.ph", "the chip", 4320, 62, 34, 2786}; }
+  admin::WakeWords words = {{"okay_nabu", "Okay Nabu"}, {"hey_jarvis", "Hey Jarvis"}, {"alexa", "Alexa"}};
+  bool five_ghz = false;
+  admin::DeviceInfo info() override {
+    return {"voice-pe-abc123", "9.8.7", "some day", "es.ph", "the chip", 4320, 62, 34, 2786,
+            "Test <board>", "big button", five_ghz, words};
+  }
   uint32_t kept_log_lines() override { return log.lines(); }
   char room[2000];
   admin::LogBuffer log;
@@ -128,10 +134,13 @@ int main() {
   built_in.server = "ws://host:8000/modelship/v1";
   built_in.model = "assistant";
   built_in.instructions = "Be nice.";
-  admin::Site site(device, built_in);
+  admin::Site site(device, built_in, admin::default_behaviour(device.words));
 
   // first visit: choose a password
   check(has(text_of(site.handle(get())), "action=/setup"), "the first visit asks for a password");
+  check(has(text_of(site.handle(get())), "<h1>Test &lt;board&gt;</h1>") &&
+            has(text_of(site.handle(get())), "\xc2\xb7 Test &lt;board&gt;</title>"),
+        "pages are headed by the board's title");
   check(site.handle(post("/save", form("ws://x", "", ""))).status == 403, "nothing is saved without a password");
   check(site.handle(post("/setup", "password=short&repeat=short")).status == 400, "a short password is refused");
   check(site.handle(post("/setup", "password=long+enough&repeat=long+enougH")).status == 400, "a mistyped one too");
@@ -209,20 +218,48 @@ int main() {
   check(has(text_of(site.handle(get("token2"))), "<option value=\"server_vad\" selected>") &&
             has(text_of(site.handle(get("token2"))), "value=\"1200\""),
         "and shown");
+  const std::string turns = text_of(site.handle(get("token2")));
+  check(has(turns, "<div class=judged><label for=eagerness>") && has(turns, "<div class=paused><label for=silence_duration_ms>") &&
+            has(turns, "[value=semantic_vad]:checked)) .judged") && has(turns, "[value=server_vad]:checked)) .paused"),
+        "each way of ending a turn has its own fields, which the style shows for it alone");
+  size_t last = 0;
+  bool in_order = true;
+  for (const char *card : {"Server", "Wake word", "Conversation", "Taking turns"}) {
+    const size_t at = turns.find(std::string("<legend>") + card + "</legend>");
+    in_order &= at != std::string::npos && at > last;
+    last = at;
+  }
+  check(in_order && turns.find("<summary>Advanced</summary>") > last, "the cards' order");
+  const size_t voice = turns.find("name=voice");
+  check(voice > turns.find("name=model") && voice < turns.find("name=api_key"), "the voice is under the model");
+  check(turns.find("<textarea id=instructions") > turns.find("<summary>Advanced</summary>"),
+        "the system prompt is under Advanced");
+  check(has(turns, "<select id=turn_detection name=turn_detection><option value=\"semantic_vad\">") &&
+            !has(turns, "<option value=\"\">server's default</option><option value=\"semantic_vad\""),
+        "there are two ways of ending a turn to pick from");
+  check(site.handle(post("/save", form("ws://x", "", ""), "token2")).status == 303 &&
+            device.saved.turn_detection == "semantic_vad",
+        "a form that doesn't say gets the one that judges");
+  Settings unsaid, said;
+  said.turn_detection = "server_vad";
+  admin::choose_turn_detection(unsaid);
+  admin::choose_turn_detection(said);
+  check(unsaid.turn_detection == "semantic_vad" && said.turn_detection == "server_vad",
+        "and so do stored settings that don't");
   for (const char *bad : {"&turn_detection=none", "&eagerness=eager", "&silence_duration_ms=50", "&vad_threshold=2",
                           "&prefix_padding_ms=x"})
     check(site.handle(post("/save", form("ws://x", "", "", bad), "token2")).status == 400, "bad turn values are refused");
 
   // the wake word and the conversation
   std::string page_now = text_of(site.handle(get("token2")));
-  check(has(page_now, "<option value=\"okay_nabu\" selected>Okay Nabu") && has(page_now, "<option value=\"slight\" selected>") &&
-            has(page_now, "<option value=\"on\" selected>Yes") && has(page_now, "<option value=\"5\" selected>5 minutes"),
-        "a device starts with Okay Nabu, listening again and 5 minutes of memory");
+  check(has(page_now, "<option value=\"okay_nabu\" selected>Okay Nabu") && has(page_now, "<option value=\"moderate\" selected>") &&
+            has(page_now, "<option value=\"off\" selected>No") && has(page_now, "<option value=\"5\" selected>5 minutes"),
+        "a device starts with Okay Nabu, moderately sensitive, not listening again, and 5 minutes of memory");
   const int saves = device.saves;
-  check(site.handle(post("/save", form("ws://x", "", "", "&wake_word=alexa&wake_sensitivity=very&follow_up=off&memory=15"),
+  check(site.handle(post("/save", form("ws://x", "", "", "&wake_word=alexa&wake_sensitivity=very&follow_up=on&memory=15"),
                          "token2")).status == 303 &&
             device.behaviour.wake_word == "alexa" && device.behaviour.sensitivity == "very" &&
-            !device.behaviour.follows_up() && device.behaviour.memory_ms() == 15 * 60 * 1000,
+            device.behaviour.follows_up() && device.behaviour.memory_ms() == 15 * 60 * 1000,
         "other choices are saved");
   check(has(text_of(site.handle(get("token2"))), "<option value=\"alexa\" selected>Alexa"), "and shown");
   site.handle(post("/save", form("ws://x", "", ""), "token2"));
@@ -231,16 +268,28 @@ int main() {
             device.saves == saves + 2 && device.behaviour.memory == "15",
         "an unlisted value is refused, and nothing is saved");
   admin::Behaviour read_back;
-  check(admin::decode_behaviour(admin::encode_behaviour(device.behaviour), read_back) && read_back.wake_word == "alexa" &&
-            read_back.sensitivity == "very" && read_back.follow_up == "off" && read_back.memory == "15",
+  check(admin::decode_behaviour(admin::encode_behaviour(device.behaviour), device.words, read_back) && read_back.wake_word == "alexa" &&
+            read_back.sensitivity == "very" && read_back.follow_up == "on" && read_back.memory == "15",
         "the stored choices read back");
-  check(admin::decode_behaviour("hey_jarvis\nmoderate", read_back) && read_back.wake_word == "hey_jarvis" &&
-            read_back.follow_up == "on" && read_back.memory == "5",
+  check(admin::decode_behaviour("hey_jarvis\nmoderate", device.words, read_back) && read_back.wake_word == "hey_jarvis" &&
+            read_back.follow_up == "off" && read_back.memory == "5",
         "what an earlier firmware stored reads, with the rest as a device starts");
-  check(!admin::decode_behaviour("computer\nvery", read_back) && !admin::decode_behaviour("alexa", read_back) &&
+  check(!admin::decode_behaviour("computer\nvery", device.words, read_back) &&
+            !admin::decode_behaviour("alexa", device.words, read_back) &&
             read_back.wake_word == "hey_jarvis",
         "broken bytes don't");
   check(admin::Behaviour{"alexa", "very", "on", "0"}.memory_ms() == 0, "memory can be off");
+
+  // a board that recognises no wake word itself
+  const admin::WakeWords all = device.words;
+  device.words.clear();
+  check(admin::default_behaviour(device.words).wake_word.empty() &&
+            !has(text_of(site.handle(get("token2"))), "name=wake_word"),
+        "has no wake word to pick");
+  check(admin::decode_behaviour("\nvery\non\n1", device.words, read_back) && read_back.memory == "1" &&
+            !admin::decode_behaviour("alexa\nvery", device.words, read_back),
+        "and stores none");
+  device.words = all;
 
   device.problem = "server error: <bad> voice";
   check(has(text_of(site.handle(get("token2"))), "server error: &lt;bad&gt; voice"), "the last problem is shown");
@@ -314,6 +363,9 @@ int main() {
   text = text_of(site.handle(wifi));
   check(has(text, "Connected to <b>Home &lt;net&gt;</b>") && has(text, "value=\"Strong &quot;one&quot;\"") && has(text, "2.4 GHz"),
         "networks are listed, escaped");
+  device.five_ghz = true;
+  check(!has(text_of(site.handle(wifi)), "2.4 GHz"), "a radio with 5 GHz doesn't say it has only 2.4");
+  device.five_ghz = false;
   wifi.query = "scan";
   check(site.handle(wifi).location == "/wifi" && device.scans == 1, "scan again");
   stranger.path = "/wifi";
@@ -352,7 +404,7 @@ int main() {
   device.joined = {};
   text = text_of(hotspot.handle(spot));
   check(device.offered.ssid == "weak" && device.joined.ssid.empty(), "a choice waits for the button");
-  check(has(text, "press the centre button") && has(text, "https://voice-pe-abc123.local"), "and says where to go next");
+  check(has(text, "press the big button") && has(text, "https://voice-pe-abc123.local"), "and says where to go next");
 
   admin::PendingWifi pending;
   admin::WifiEntry taken;

@@ -1,0 +1,100 @@
+# The ring of LEDs: what it shows in a conversation and during setup. In setup, dim orange pulsing is waiting for
+# setup, white pulsing is waiting for the button, red filling up is the reset countdown.
+
+globals:
+  - id: reset_percent
+    type: int
+    initial_value: "0"
+
+power_supply:
+  - id: led_power
+    pin: GPIO45
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: ring
+    pin: GPIO21
+    chipset: WS2812
+    rgb_order: GRB
+    num_leds: 12
+    rmt_symbols: 192
+    default_transition_length: 0ms
+    power_supply: led_power
+    effects:
+      - pulse:
+          name: setup
+          transition_length: 1.5s
+          update_interval: 1.5s
+          min_brightness: 0.05
+          max_brightness: 0.35
+      - pulse:
+          name: confirm
+          transition_length: 0.4s
+          update_interval: 0.4s
+          min_brightness: 0.1
+          max_brightness: 0.8
+      - addressable_lambda:
+          name: countdown
+          update_interval: 100ms
+          lambda: |-
+            const int lit = 1 + id(reset_percent) * (it.size() - 1) / 100;
+            for (int i = 0; i < it.size(); i++)
+              it[i] = i < lit ? current_color : Color(0, 0, 0);
+
+realtime:
+  # blue: listening (dim: listening again, unasked), yellow: thinking, green: speaking, red for 2 s: something
+  # failed (see the log)
+  on_state:
+    - lambda: |-
+        if (id(setup_panel).owns_ring())
+          return;
+        if (x == "idle") {
+          id(ring).turn_off().perform();
+          return;
+        }
+        auto call = id(ring).turn_on();
+        call.set_brightness(x == "following" ? 0.2f : 0.6f);
+        if (x == "connecting" || x == "following" || x == "listening") {  // talk at once: the audio waits
+          call.set_rgb(0.0f, 0.2f, 1.0f);
+        } else if (x == "thinking") {
+          call.set_rgb(1.0f, 0.6f, 0.0f);
+        } else if (x == "speaking") {
+          call.set_rgb(0.0f, 1.0f, 0.2f);
+        } else {
+          call.set_rgb(1.0f, 0.0f, 0.0f);
+        }
+        call.perform();
+    - if:
+        condition:
+          lambda: return x == "error";
+        then:
+          - delay: 2s
+          - if:
+              condition:
+                # not if a new turn has started meanwhile, or setup has the ring
+                lambda: return id(voice).is_idle() && !id(setup_panel).owns_ring();
+              then:
+                - light.turn_off: ring
+
+admin_page:
+  on_ring:
+    - lambda: |-
+        if (x == "none") {
+          if (id(voice).is_idle())
+            id(ring).turn_off().perform();
+          return;
+        }
+        auto call = id(ring).turn_on();
+        call.set_brightness(0.6f);
+        if (x == "setup") {
+          call.set_rgb(1.0f, 0.35f, 0.0f);
+          call.set_effect("setup");
+        } else if (x == "confirm") {
+          call.set_rgb(1.0f, 1.0f, 1.0f);
+          call.set_effect("confirm");
+        } else {
+          id(reset_percent) = percent;
+          call.set_rgb(1.0f, 0.0f, 0.0f);
+          call.set_effect("countdown");
+        }
+        call.perform();

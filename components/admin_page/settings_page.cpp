@@ -12,8 +12,9 @@ using ::realtime::Settings;
 
 namespace {
 
+// both are the server's to do; the first is what choose_turn_detection() picks
 static constexpr Choice TURN_DETECTIONS[] = {
-    {"", "server's default"}, {"semantic_vad", "it judges you have finished"}, {"server_vad", "you pause for a set time"}};
+    {"semantic_vad", "it judges you have finished"}, {"server_vad", "you pause for a set time"}};
 static constexpr Choice EAGERNESSES[] = {
     {"", "server's default"}, {"low", "low: waits longest"}, {"medium", "medium"}, {"high", "high: answers soonest"},
     {"auto", "auto"}};
@@ -25,6 +26,7 @@ void server_fields(PageWriter &out, const Settings &settings, bool key_set) {
   out.raw("<fieldset><legend>Server</legend>");
   input(out, "server", "Address", settings.server, NAME_FIELD, "ws://host:8000/modelship/v1 or wss://api.openai.com/v1");
   input(out, "model", "Model", settings.model, NAME_FIELD);
+  input(out, "voice", "Voice", settings.voice, NAME_FIELD, "A name the server knows. Empty: the server's default.");
   // new-password keeps the browser from filling the page's password in here
   password_input(out, "api_key", "API key", "class=m autocomplete=new-password");
   hint(out, key_set ? "A key is stored. Leave this empty to keep it." : "No key is stored.");
@@ -35,8 +37,8 @@ void server_fields(PageWriter &out, const Settings &settings, bool key_set) {
   out.raw("</fieldset>");
 }
 
-void assistant_fields(PageWriter &out, const Settings &settings) {
-  out.raw("<fieldset><legend>Assistant</legend><label for=instructions>System prompt</label>"
+void prompt_field(PageWriter &out, const Settings &settings) {
+  out.raw("<label for=instructions>System prompt</label>"
           "<textarea id=instructions name=instructions rows=9>\n")  // a first newline in a textarea is not its text
       .text(settings.instructions)
       .raw("</textarea><small>")
@@ -44,13 +46,14 @@ void assistant_fields(PageWriter &out, const Settings &settings) {
       .raw(" of ")
       .number(INSTRUCTIONS_BYTES)
       .raw(" bytes. Leave empty for the server's own prompt.</small>");
-  input(out, "voice", "Voice", settings.voice, NAME_FIELD, "A name the server knows. Empty: the server's default.");
-  out.raw("</fieldset>");
 }
 
-void wake_fields(PageWriter &out, const Behaviour &behaviour) {
+// nothing on a board that recognises none
+void wake_fields(PageWriter &out, const WakeWords &wake_words, const Behaviour &behaviour) {
+  if (wake_words.empty())
+    return;
   out.raw("<fieldset><legend>Wake word</legend>");
-  select_input(out, "wake_word", "Say", WAKE_WORDS, std::size(WAKE_WORDS), behaviour.wake_word);
+  select_input(out, "wake_word", "Say", wake_words.data(), wake_words.size(), behaviour.wake_word);
   select_input(out, "wake_sensitivity", "Sensitivity", SENSITIVITIES, std::size(SENSITIVITIES), behaviour.sensitivity);
   hint(out, "More sensitive misses you less, and wakes by mistake more.");
   out.raw("</fieldset>");
@@ -73,15 +76,18 @@ void turn_fields(PageWriter &out, const Settings &settings) {
   out.raw("<fieldset><legend>Taking turns</legend>");
   select_input(out, "turn_detection", "Your turn ends when", TURN_DETECTIONS, std::size(TURN_DETECTIONS),
                settings.turn_detection);
-  select_input(out, "eagerness", "If it judges: eagerness", EAGERNESSES, std::size(EAGERNESSES), settings.eagerness);
+  // the style shows the fields of the choice made, with no script
+  out.raw("<div class=judged>");
+  select_input(out, "eagerness", "Eagerness", EAGERNESSES, std::size(EAGERNESSES), settings.eagerness);
   hint(out, "How long it waits when you sound unfinished.");
-  input(out, "silence_duration_ms", "If a set pause: its length, in ms", number(settings.silence_duration_ms),
+  out.raw("</div><div class=paused>");
+  input(out, "silence_duration_ms", "Length of the pause, in ms", number(settings.silence_duration_ms),
         "class=m inputmode=numeric", "100 to 10000. Empty: the server's default.");
-  input(out, "vad_threshold", "If a set pause: speech threshold", threshold, "class=m inputmode=decimal",
+  input(out, "vad_threshold", "Speech threshold", threshold, "class=m inputmode=decimal",
         "0.05 to 1. Higher ignores more noise.");
-  input(out, "prefix_padding_ms", "If a set pause: audio kept before speech, in ms", number(settings.prefix_padding_ms),
+  input(out, "prefix_padding_ms", "Audio kept before speech, in ms", number(settings.prefix_padding_ms),
         "class=m inputmode=numeric", "1 to 5000");
-  out.raw("</fieldset>");
+  out.raw("</div></fieldset>");
 }
 
 void advanced_fields(PageWriter &out, const Settings &settings) {
@@ -90,6 +96,7 @@ void advanced_fields(PageWriter &out, const Settings &settings) {
     std::snprintf(speed, sizeof(speed), "%.2f", static_cast<double>(settings.speed));
   const std::string tokens = settings.max_output_tokens > 0 ? std::to_string(settings.max_output_tokens) : "";
   out.raw("<details><summary>Advanced</summary>");
+  prompt_field(out, settings);
   input(out, "transcription_model", "Transcription model", settings.transcription_model, NAME_FIELD,
         "Writes out what you said. OpenAI needs it for a language.");
   input(out, "language", "Language", settings.language, NAME_FIELD, "Of what you say, such as en.");
@@ -104,16 +111,15 @@ void advanced_fields(PageWriter &out, const Settings &settings) {
 
 void settings_page(PageWriter &out, const DeviceInfo &info, const Settings &settings, const Behaviour &behaviour,
                    bool key_set, const std::string &problem, const Notice &notice) {
-  begin_page(out, "Settings", styles::SETTINGS);
+  begin_page(out, info, "Settings", styles::SETTINGS);
   page_header(out, info, Section::SETTINGS);
   notices(out, notice);
   paragraph(out, "warn", problem.empty() ? "" : "The last question failed: " + problem);
   out.raw("<form method=post action=/save>");
   server_fields(out, settings, key_set);
-  assistant_fields(out, settings);
-  turn_fields(out, settings);
+  wake_fields(out, info.wake_words, behaviour);
   conversation_fields(out, behaviour);
-  wake_fields(out, behaviour);
+  turn_fields(out, settings);
   advanced_fields(out, settings);
   out.raw("<div class=act><button>Save</button></div></form>");
   end_page(out, info);

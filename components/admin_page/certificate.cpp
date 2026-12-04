@@ -19,7 +19,9 @@ static int random_bytes(void *, unsigned char *out, size_t len) {
 }
 
 // A P-256 key and a certificate it signs itself. The device has no clock, so the dates are fixed and wide.
-static int make(unsigned char *cert_pem, size_t cert_room, unsigned char *key_pem, size_t key_room) {
+static int make(const std::string &name, unsigned char *cert_pem, size_t cert_room, unsigned char *key_pem,
+                size_t key_room) {
+  const std::string subject = "CN=" + name;
   mbedtls_pk_context key;
   mbedtls_x509write_cert crt;
   mbedtls_pk_init(&key);
@@ -35,10 +37,10 @@ static int make(unsigned char *cert_pem, size_t cert_room, unsigned char *key_pe
     mbedtls_x509write_crt_set_md_alg(&crt, MBEDTLS_MD_SHA256);
     mbedtls_x509write_crt_set_subject_key(&crt, &key);
     mbedtls_x509write_crt_set_issuer_key(&crt, &key);
-    err = mbedtls_x509write_crt_set_subject_name(&crt, "CN=voice-pe");
+    err = mbedtls_x509write_crt_set_subject_name(&crt, subject.c_str());
   }
   if (err == 0)
-    err = mbedtls_x509write_crt_set_issuer_name(&crt, "CN=voice-pe");
+    err = mbedtls_x509write_crt_set_issuer_name(&crt, subject.c_str());
   if (err == 0)
     err = mbedtls_x509write_crt_set_serial_raw(&crt, serial, sizeof(serial));
   if (err == 0)
@@ -54,13 +56,13 @@ static int make(unsigned char *cert_pem, size_t cert_room, unsigned char *key_pe
   return err;
 }
 
-bool device_certificate(Certificate &out) {
+bool device_certificate(const std::string &name, Certificate &out) {
   if (store_read("cert", out.certificate) && store_read("cert_key", out.key))
     return true;
   const int64_t started = esp_timer_get_time();
   unsigned char cert_pem[2048];
   unsigned char key_pem[1024];
-  const int err = make(cert_pem, sizeof(cert_pem), key_pem, sizeof(key_pem));
+  const int err = make(name, cert_pem, sizeof(cert_pem), key_pem, sizeof(key_pem));
   if (err != 0) {
     ESP_LOGE(TAG, "Could not make a certificate: -0x%04x", -err);
     return false;

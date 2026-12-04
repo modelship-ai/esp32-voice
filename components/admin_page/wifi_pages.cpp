@@ -15,14 +15,15 @@ void network_row(PageWriter &out, const Network &network, const std::string &cur
 }
 
 // The networks to pick from, a box for a hidden one, and the password.
-void picker(PageWriter &out, const char *scan, const char *save, const std::vector<Network> &networks,
-            const std::string &current) {
+void picker(PageWriter &out, const DeviceInfo &info, const char *scan, const char *save,
+            const std::vector<Network> &networks, const std::string &current) {
   out.raw("<form method=post action=/wifi><fieldset><legend>Network</legend><div class=nets>");
   if (networks.empty())
     out.raw("<p>No networks seen yet.</p>");
   for (const Network &network : networks)
     network_row(out, network, current);
-  out.raw("</div><p class=bar><small>The device only joins 2.4 GHz networks.</small><a class=\"btn ghost\" href=\"")
+  out.raw("</div><p class=bar><small>").raw(info.five_ghz ? "" : "The device only joins 2.4 GHz networks.");
+  out.raw("</small><a class=\"btn ghost\" href=\"")
       .raw(scan)
       .raw("\">Scan again</a></p>");
   input(out, "hidden", "Other network", "", "spellcheck=false autocapitalize=off",
@@ -34,7 +35,7 @@ void picker(PageWriter &out, const char *scan, const char *save, const std::vect
 
 // A page that is one message.
 void message_page(PageWriter &out, const DeviceInfo &info, const char *title) {
-  begin_page(out, title, "");
+  begin_page(out, info, title, "");
   page_header(out, info, Section::NONE);
 }
 
@@ -50,7 +51,7 @@ int signal_bars(int rssi) {
 
 void wifi_page(PageWriter &out, const DeviceInfo &info, const WifiStatus &status, const std::vector<Network> &networks,
                const Notice &notice) {
-  begin_page(out, "Wi-Fi", styles::WIFI);
+  begin_page(out, info, "Wi-Fi", styles::WIFI);
   page_header(out, info, Section::WIFI);
   notices(out, notice);
   if (status.ssid.empty()) {
@@ -60,7 +61,7 @@ void wifi_page(PageWriter &out, const DeviceInfo &info, const WifiStatus &status
     out.number(status.rssi < 0 ? -status.rssi : status.rssi).raw(" dBm \xc2\xb7 ").text(status.ip).raw("</span></p>");
   }
   paragraph(out, "warn", "Saving restarts the device. If it can't join, it opens its own hotspot after about a minute.");
-  picker(out, "/wifi?scan", "Save and restart", networks, status.ssid);
+  picker(out, info, "/wifi?scan", "Save and restart", networks, status.ssid);
   end_page(out, info);
 }
 
@@ -72,18 +73,19 @@ void wifi_restarting_page(PageWriter &out, const DeviceInfo &info, const std::st
 }
 
 void hotspot_page(PageWriter &out, const DeviceInfo &info, const std::vector<Network> &networks, const Notice &notice) {
-  begin_page(out, "Wi-Fi", styles::WIFI);
+  begin_page(out, info, "Wi-Fi", styles::WIFI);
   page_header(out, info, Section::NONE);
   notices(out, notice);
   out.raw("<p>Choose the Wi-Fi network for this device.</p>");
-  picker(out, "/scan", "Save", networks, "");
+  picker(out, info, "/scan", "Save", networks, "");
   end_page(out, info);
 }
 
 void hotspot_confirm_page(PageWriter &out, const DeviceInfo &info, const std::string &ssid, const std::string &address,
                           int seconds) {
   message_page(out, info, "Press the button");
-  out.raw("<p class=warn><b>Now press the centre button on the device</b>, within ").number(seconds).raw(" seconds.</p>");
+  out.raw("<p class=warn><b>Now press the ").text(info.button_name).raw(" on the device</b>, within ").number(seconds);
+  out.raw(" seconds.</p>");
   out.raw("<p>It then restarts and joins ").text(ssid).raw(". Put your phone back on that network and open <b>");
   out.text(address).raw("</b></p><p>Note the address: this hotspot closes. If it appears again after a minute or two, "
                         "the device could not join; connect to it and try again.</p>");

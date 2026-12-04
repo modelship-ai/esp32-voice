@@ -5,7 +5,7 @@
 namespace admin {
 
 void setup_page(PageWriter &out, const DeviceInfo &info, const Notice &notice) {
-  begin_page(out, "Set a password", styles::LOGIN);
+  begin_page(out, info, "Set a password", styles::LOGIN);
   login_header(out, info);
   out.raw("<form method=post action=/setup class=card><p>Choose a password for this page.</p>");
   notices(out, notice);
@@ -16,7 +16,7 @@ void setup_page(PageWriter &out, const DeviceInfo &info, const Notice &notice) {
 }
 
 void login_page(PageWriter &out, const DeviceInfo &info, const Notice &notice) {
-  begin_page(out, "Log in", styles::LOGIN);
+  begin_page(out, info, "Log in", styles::LOGIN);
   login_header(out, info);
   out.raw("<form method=post action=/login class=card>");
   notices(out, notice);

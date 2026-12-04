@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "esphome/components/wifi/wifi_component.h"
 #include "esphome/core/component.h"
 #include "esphome/core/helpers.h"
 
@@ -14,8 +15,9 @@
 
 namespace esphome::admin_page {
 
-class WifiLink : public Component {
+class WifiLink : public Component, public wifi::WiFiScanResultsListener {
  public:
+  void setup() override;
   void loop() override;
   float get_setup_priority() const override { return setup_priority::AFTER_WIFI; }
 
@@ -33,9 +35,11 @@ class WifiLink : public Component {
   bool confirming();
   // Whether the device's own hotspot is up and it is on no network.
   bool hotspot() const;
+  // A scan has finished.
+  void on_wifi_scan_results(const wifi::wifi_scan_vector_t<wifi::WiFiScanResult> &results) override;
 
  protected:
-  void copy_results();
+  void copy_status();
   void scan();
 
   Mutex lock_;  // guards what follows

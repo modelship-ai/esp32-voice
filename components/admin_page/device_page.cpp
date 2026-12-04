@@ -22,7 +22,7 @@ std::string uptime_text(uint32_t seconds) {
 }
 
 void device_page(PageWriter &out, const DeviceInfo &info, const Notice &notice) {
-  begin_page(out, "Device", styles::DEVICE);
+  begin_page(out, info, "Device", styles::DEVICE);
   page_header(out, info, Section::DEVICE);
   notices(out, notice);
   out.raw("<fieldset><legend>About</legend><dl class=kv>");

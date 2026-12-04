@@ -19,8 +19,8 @@ struct Notice {
 // The pages of someone who is logged in, in the order of the links between them.
 enum class Section { NONE, SETTINGS, WIFI, LOGS, DEVICE };
 
-// A page's start. title: before " · Voice PE"; style: what it adds to the shared styles.
-void begin_page(PageWriter &out, const char *title, const char *style);
+// A page's start. title: before " · " and the device's title; style: what it adds to the shared styles.
+void begin_page(PageWriter &out, const DeviceInfo &info, const char *title, const char *style);
 // The logo and the device's name, with a log out button and the links when section is not NONE; opens <main>.
 void page_header(PageWriter &out, const DeviceInfo &info, Section section);
 // The start of a page that is one small form: the logo, the name, and nothing else.

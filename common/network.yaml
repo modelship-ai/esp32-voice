@@ -1,0 +1,20 @@
+# Every board's: Wi-Fi with its setup hotspot, and the log.
+
+# No network is built in: the owner chooses it on the setup hotspot.
+wifi:
+  power_save_mode: none  # power saving delays audio
+  reboot_timeout: 0s  # without a network it waits for setup instead of restarting
+  # The setup hotspot, open and named after the device. It is up at once on a device with no network, and after
+  # a minute without the one it has. components/admin_page serves its page at the address given here.
+  ap:
+    ap_timeout: 1min
+    manual_ip:
+      static_ip: 192.168.7.1
+      gateway: 192.168.7.1
+      subnet: 255.255.255.0
+
+# Nothing is logged over USB: the log holds what was said, and is read on the password-protected page. There is no
+# over-the-air update, so new firmware goes on with a cable.
+logger:
+  level: INFO
+  baud_rate: 0

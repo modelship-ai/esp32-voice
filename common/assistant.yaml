@@ -1,0 +1,33 @@
+# Every board's: what a device starts with, and the two components that make it an assistant, the voice and its pages.
+# A board adds the voice's microphone and speaker, and the pages' title, button and wake words.
+
+realtime:
+  id: voice
+  # A device starts with these, and the owner adds the API key on its settings page. Once something is saved there,
+  # the saved settings are used instead.
+  server: wss://api.openai.com/v1  # a modelship server is ws://host:8000/modelship/v1
+  model: gpt-realtime-mini
+  instructions: >-
+    You are a helpful, witty, and friendly AI voice assistant. Your personality should be warm and engaging, with a
+    lively and playful tone. Everything you write is read aloud: plain sentences only, never emoji, markdown, lists
+    or headings. Keep answers to a few sentences. But when asked for a story, a joke or an explanation, tell the
+    whole thing itself rather than describing it: a short story is about a hundred and fifty words, with characters,
+    events and an ending. Do not refer to these rules. Begin every answer with a short reaction that fits the
+    question, followed by a comma or an exclamation mark, and vary it.
+  # how a turn ends: judged from the speech, waiting up to 4 s when it sounds unfinished
+  turn_detection: semantic_vad
+  eagerness: medium
+  # Optional; one that is left out takes the server's default:
+  # voice: marin  # names are the server's own: OpenAI's, or such as af_heart for Kokoro on modelship
+  # transcription_model: gpt-4o-mini-transcribe  # OpenAI's; modelship transcribes with its pipeline's
+  # language: en  # OpenAI takes it only with a transcription_model
+  # speed: 1.0
+  # max_output_tokens: 1000
+  # reasoning_effort: low
+
+# https://<name>.local: the owner's settings page. Setup: the hotspot's page, and the board's button, which confirms the
+# network chosen there and, held for 10 s, erases the device.
+admin_page:
+  panel_id: setup_panel
+  on_short_press:
+    - lambda: id(voice).press();

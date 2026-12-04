@@ -1,0 +1,55 @@
+# The dial, the centre button, the mute switch and the headphone socket.
+
+globals:
+  - id: volume
+    type: float
+    restore_value: true
+    initial_value: "0.6"
+
+# the dial, in the stock firmware's range and steps
+sensor:
+  - platform: rotary_encoder
+    id: dial
+    pin_a: GPIO16
+    pin_b: GPIO18
+    resolution: 2
+    on_clockwise:
+      - lambda: |-
+          id(volume) = std::min(id(volume) + 0.05f, 0.85f);
+          id(i2s_speaker).set_volume(id(volume));
+          ESP_LOGI("voice", "Volume %.2f", id(volume));
+    on_anticlockwise:
+      - lambda: |-
+          id(volume) = std::max(id(volume) - 0.05f, 0.4f);
+          id(i2s_speaker).set_volume(id(volume));
+          ESP_LOGI("voice", "Volume %.2f", id(volume));
+
+binary_sensor:
+  - platform: gpio
+    id: center_button
+    pin:
+      number: GPIO0
+      inverted: true
+  - platform: gpio
+    id: jack_plugged
+    pin: GPIO17
+    filters:
+      - delayed_on: 200ms
+      - delayed_off: 200ms
+    on_press:
+      - logger.log: "Headphones plugged in"
+    on_release:
+      - logger.log: "Headphones unplugged"
+  - platform: gpio
+    id: hardware_mute_switch
+    pin: GPIO3
+    on_press:
+      - microphone.mute:
+          id: i2s_mics
+    on_release:
+      - microphone.unmute:
+          id: i2s_mics
+
+# the button that starts and stops a turn, and during setup confirms and erases
+admin_page:
+  button: center_button

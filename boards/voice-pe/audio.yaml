@@ -1,0 +1,83 @@
+# Microphones, DAC, amplifier and the speaker chain, what is started at boot, and the voice's use of them.
+
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - micro_wake_word.start:
+      - lambda: id(i2s_speaker).set_volume(id(volume));
+      - delay: 1s  # the DAC settles first, or the amplifier pops
+      - switch.turn_on: speaker_amp
+
+i2s_audio:
+  - id: i2s_output
+    i2s_lrclk_pin:
+      number: GPIO7
+    i2s_bclk_pin:
+      number: GPIO8
+  - id: i2s_input
+    i2s_lrclk_pin:
+      number: GPIO14
+    i2s_bclk_pin:
+      number: GPIO13
+
+microphone:
+  - platform: i2s_audio
+    id: i2s_mics
+    i2s_din_pin: GPIO15
+    adc_type: external
+    pdm: false
+    sample_rate: 16000
+    bits_per_sample: 32bit
+    i2s_mode: secondary
+    i2s_audio_id: i2s_input
+    channel: stereo
+
+audio_dac:
+  - platform: aic3204
+    id: aic3204_dac
+    i2c_id: internal_i2c
+
+# reply_speaker (any rate in) -> mixer (mono to stereo) -> the DAC at 48 kHz
+speaker:
+  - platform: i2s_audio
+    id: i2s_speaker
+    i2s_audio_id: i2s_output
+    i2s_dout_pin: GPIO10
+    i2s_mode: secondary
+    dac_type: external
+    channel: stereo
+    sample_rate: 48000
+    bits_per_sample: 32bit
+    buffer_duration: 100ms
+    timeout: never
+    audio_dac: aic3204_dac
+  - platform: mixer
+    id: mixing_speaker
+    output_speaker: i2s_speaker
+    num_channels: 2
+    task_stack_in_psram: true
+    source_speakers:
+      - id: reply_mixing_input
+        timeout: never
+      - id: sounds_mixing_input  # unused so far: for device sounds, and the mixer takes no fewer than two
+        timeout: never
+  - platform: resampler
+    id: reply_speaker
+    output_speaker: reply_mixing_input
+    sample_rate: 48000
+    bits_per_sample: 16
+    buffer_duration: 500ms
+
+switch:
+  - platform: gpio
+    id: speaker_amp
+    pin: GPIO47
+    restore_mode: ALWAYS_OFF
+
+realtime:
+  microphone:
+    microphone: i2s_mics
+    channels: 0
+    bits_per_sample: 16
+  speaker: reply_speaker  # takes 24 kHz mono

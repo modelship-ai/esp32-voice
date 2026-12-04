@@ -125,7 +125,8 @@ Response Site::save(const Request &request) {
   Settings typed;
   Behaviour behaviour;
   std::string wrong = apply_settings_form(fields, this->settings_, typed);
-  const std::string behaviour_wrong = apply_behaviour_form(fields, this->behaviour_, behaviour);
+  const std::string behaviour_wrong =
+      apply_behaviour_form(fields, this->host_.info().wake_words, this->behaviour_, behaviour);
   if (wrong.empty())
     wrong = behaviour_wrong;
   if (!wrong.empty())

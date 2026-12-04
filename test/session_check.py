@@ -10,7 +10,7 @@ from modelship.openai.protocol.realtime import SessionUpdate
 from modelship.utils.config_schema import parse_pipeline
 
 lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
-bare_url, bare, full_url, full, no_key, with_key, broken_key, *events, pause = lines[:11]
+bare_url, bare, full_url, full, no_key, with_key, broken_key, *events, pause = lines[:13]
 assert bare_url == "ws://host:8000/modelship/v1/realtime?model=assistant", bare_url
 assert full_url == "wss://api.openai.com/v1/realtime?model=a%20model%2F2", full_url
 
@@ -45,9 +45,10 @@ assert state.audio.input.transcription.model == "a-transcriber"
 assert state.audio.input.transcription.language == "en"
 assert state.max_output_tokens == 500 and state.reasoning.effort == "low"
 # the events of a running session, as modelship reads them
-read = [parse_event(event, [kind]) for event, kind in zip(
-    events, ["input_audio_buffer.clear", "response.cancel", "conversation.item.truncate"], strict=True)]
-assert [event.type for event in read] == ["input_audio_buffer.clear", "response.cancel", "conversation.item.truncate"]
-assert [event.event_id for event in read] == ["device"] * 3, read
+kinds = ["input_audio_buffer.clear", "response.cancel", "conversation.item.truncate", "input_audio_buffer.commit",
+         "response.create"]
+read = [parse_event(event, [kind]) for event, kind in zip(events, kinds, strict=True)]
+assert [event.type for event in read] == kinds
+assert [event.event_id for event in read] == ["device"] * 5, read
 assert (read[2].item_id, read[2].content_index, read[2].audio_end_ms) == ("item_1", 0, 1500), read[2]
 print("session settings: ok")

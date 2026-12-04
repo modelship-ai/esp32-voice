@@ -4,6 +4,9 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
+
+#include "choice.h"
 
 namespace admin {
 
@@ -17,6 +20,11 @@ struct DeviceInfo {
   uint32_t internal_free_kb{0};
   uint32_t internal_lowest_kb{0};  // the least ever free
   uint32_t psram_free_kb{0};
+  // the board's
+  std::string title;        // what its pages are headed, such as Voice PE
+  std::string button_name;  // as its owner would find it, such as centre button
+  bool five_ghz{false};     // whether its radio joins 5 GHz networks too
+  std::vector<Choice> wake_words;  // those it recognises itself; none on a board that can't
 };
 
 class DeviceHost {

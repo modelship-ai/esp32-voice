@@ -31,6 +31,10 @@ static constexpr const char *DEVICE_EVENT_ID = "device";
 std::string clear_message();
 // Stops the response being made.
 std::string cancel_message();
+// Ends the turn with the audio the server holds, which server turn detection has not ended.
+std::string commit_message();
+// Asks for the answer to a turn the device ended.
+std::string response_message();
 // Tells the server that only the first audio_end_ms of a spoken message was heard.
 std::string truncate_message(const std::string &item_id, uint32_t audio_end_ms);
 

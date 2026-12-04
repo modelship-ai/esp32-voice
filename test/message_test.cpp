@@ -36,8 +36,9 @@ int main() {
       headers.replace(at, 2, "|");
     std::printf("%s\n", headers.c_str());
   }
-  std::printf("%s\n%s\n%s\n", realtime::clear_message().c_str(), realtime::cancel_message().c_str(),
-              realtime::truncate_message("item_1", 1500).c_str());
+  std::printf("%s\n%s\n%s\n%s\n%s\n", realtime::clear_message().c_str(), realtime::cancel_message().c_str(),
+              realtime::truncate_message("item_1", 1500).c_str(), realtime::commit_message().c_str(),
+              realtime::response_message().c_str());
   Settings pause = full;
   pause.turn_detection = "server_vad";
   pause.vad_threshold = 0.6f;

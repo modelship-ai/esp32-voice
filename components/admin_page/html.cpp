@@ -19,19 +19,22 @@ const Link LINKS[] = {{Section::SETTINGS, "/", "Settings"},
 
 }  // namespace
 
-void begin_page(PageWriter &out, const char *title, const char *style) {
+void begin_page(PageWriter &out, const DeviceInfo &info, const char *title, const char *style) {
   out.raw("<!doctype html><html lang=en><head><meta charset=utf-8>"
           "<meta name=viewport content=\"width=device-width,initial-scale=1\">"
           "<link rel=icon href=\"data:,\"><title>")  // or the browser asks for an icon on a connection of its own
       .raw(title)
-      .raw(" \xc2\xb7 Voice PE</title><style>")
+      .raw(" \xc2\xb7 ")
+      .text(info.title)
+      .raw("</title><style>")
       .raw(styles::BASE)
       .raw(style)
       .raw("</style></head><body>");
 }
 
 void page_header(PageWriter &out, const DeviceInfo &info, Section section) {
-  out.raw("<header>").raw(styles::LOGO).raw("<div><h1>Voice PE</h1><small>").text(info.name).raw("</small></div>");
+  out.raw("<header>").raw(styles::LOGO).raw("<div><h1>").text(info.title).raw("</h1><small>").text(info.name);
+  out.raw("</small></div>");
   if (section != Section::NONE)
     out.raw("<form method=post action=/logout><button class=ghost>Log out</button></form>");
   out.raw("</header>");
@@ -47,7 +50,8 @@ void page_header(PageWriter &out, const DeviceInfo &info, Section section) {
 }
 
 void login_header(PageWriter &out, const DeviceInfo &info) {
-  out.raw("<main class=login>").raw(styles::LOGO).raw("<h1>Voice PE</h1><small>").text(info.name).raw("</small>");
+  out.raw("<main class=login>").raw(styles::LOGO).raw("<h1>").text(info.title).raw("</h1><small>").text(info.name);
+  out.raw("</small>");
 }
 
 void end_page(PageWriter &out, const DeviceInfo &info) {

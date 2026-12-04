@@ -11,7 +11,7 @@ struct Certificate {
   std::string key;          // PEM; a secret
 };
 
-// The stored certificate, made now if there is none. False when that fails.
-bool device_certificate(Certificate &out);
+// The stored certificate, made now if there is none, with name as its subject. False when that fails.
+bool device_certificate(const std::string &name, Certificate &out);
 
 }  // namespace admin
