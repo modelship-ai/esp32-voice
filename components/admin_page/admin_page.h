@@ -3,23 +3,28 @@
 // The ESPHome side of the settings page: loads what is stored, serves the page and hands what it saves to the
 // voice. The page runs on the web server's task, the voice on the main loop; they meet only here.
 
+#include <atomic>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "esphome/components/realtime/realtime_voice.h"
 #include "esphome/core/component.h"
 #include "esphome/core/helpers.h"
 
 #include "certificate.h"
+#include "hotspot_site.h"
 #include "log_keeper.h"
 #include "site.h"
+#include "wifi_link.h"
 
 namespace esphome::admin_page {
 
-class AdminPage : public Component, public ::admin::SiteHost {
+class AdminPage : public Component, public ::admin::SiteHost, public ::admin::HotspotHost {
  public:
   void set_voice(realtime_voice::RealtimeVoice *voice) { this->voice_ = voice; }
   void set_log_keeper(LogKeeper *logs) { this->logs_ = logs; }
+  void set_wifi_link(WifiLink *wifi) { this->wifi_ = wifi; }
   void setup() override;
   void loop() override;
   void dump_config() override;
@@ -36,11 +41,21 @@ class AdminPage : public Component, public ::admin::SiteHost {
   ::admin::Firmware firmware() override;
   uint32_t next_log_line() override { return this->logs_->next_line(); }
   bool read_log(::admin::LogCursor &cursor, ::admin::LogLine &out) override { return this->logs_->read(cursor, out); }
+  std::string current_network() override { return this->wifi_->current_network(); }
+  void join_network(const std::string &ssid, const std::string &password) override { this->wifi_->join({ssid, password}); }
+  // WifiHost and HotspotHost, on either web server's task
+  std::vector<::admin::Network> networks() override { return this->wifi_->networks(); }
+  void request_scan() override { this->wifi_->request_scan(); }
+  void offer_wifi(const ::admin::WifiEntry &entry) override { this->wifi_->offer(entry); }
+  std::string home_address() override;
 
  protected:
   realtime_voice::RealtimeVoice *voice_{nullptr};
   LogKeeper *logs_{nullptr};
+  WifiLink *wifi_{nullptr};
   std::unique_ptr<::admin::Site> site_;
+  std::unique_ptr<::admin::HotspotSite> hotspot_site_;
+  std::atomic<bool> hotspot_up_{false};  // for the name server's task
   ::admin::Certificate certificate_;
   std::string password_;  // the stored record, empty before the first visit; the web server's after setup()
 

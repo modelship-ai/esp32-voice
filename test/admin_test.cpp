@@ -4,7 +4,10 @@
 #include <string>
 
 #include "form.h"
+#include "hold_button.h"
+#include "hotspot_site.h"
 #include "log_text.h"
+#include "pending_wifi.h"
 #include "settings_codec.h"
 #include "site.h"
 
@@ -23,7 +26,16 @@ static void check(bool ok, const char *what) {
 
 static bool has(const std::string &text, const char *part) { return text.find(part) != std::string::npos; }
 
-struct Device : admin::SiteHost {
+struct Device : admin::SiteHost, admin::HotspotHost {
+  std::vector<admin::Network> seen;
+  admin::WifiEntry joined, offered;
+  int scans = 0;
+  std::string current_network() override { return "Home <net>"; }
+  void join_network(const std::string &ssid, const std::string &password) override { joined = {ssid, password}; }
+  std::vector<admin::Network> networks() override { return seen; }
+  void request_scan() override { scans++; }
+  void offer_wifi(const admin::WifiEntry &entry) override { offered = entry; }
+  std::string home_address() override { return "https://voice-pe-abc123.local"; }
   std::string password, problem;
   Settings saved;
   int saves = 0, tokens = 0;
@@ -237,6 +249,79 @@ int main() {
       last = line.text;
     check(last == said && line.ms == static_cast<uint32_t>(i), "ring");
   }
+
+  // the Wi-Fi page, behind the password
+  device.seen = admin::tidy_networks({{"weak", -80, true}, {"", -10, true}, {"Strong \"one\"", -40, false}, {"weak", -60, true}});
+  check(device.seen.size() == 2 && device.seen[0].ssid == "Strong \"one\"" && device.seen[1].rssi == -60,
+        "each named network once, strongest first");
+  Request wifi = get("token3");
+  wifi.path = "/wifi";
+  text = site.handle(wifi).body;
+  check(has(text, "Connected to Home &lt;net&gt;") && has(text, "value=\"Strong &quot;one&quot;\"") && has(text, "2.4 GHz"),
+        "networks are listed, escaped");
+  wifi.query = "scan";
+  check(site.handle(wifi).location == "/wifi" && device.scans == 1, "scan again");
+  stranger.path = "/wifi";
+  check(site.handle(stranger).location == "/", "not without a login");
+  check(site.handle(post("/wifi", "network=weak&other=&password=longpassword")).status == 403 && device.joined.ssid.empty(),
+        "nor changed without one");
+  check(site.handle(post("/wifi", "other=&password=longpassword", "token3")).status == 400, "a network must be chosen");
+  check(site.handle(post("/wifi", "network=weak&password=short", "token3")).status == 400, "WPA passwords are 8 or more");
+  response = site.handle(post("/wifi", "network=weak&other=Hidden+one&password=longpassword", "token3"));
+  check(response.status == 200 && device.joined.ssid == "Hidden one" && device.joined.password == "longpassword",
+        "a typed name wins over the picked one");
+  check(!has(response.body, "longpassword"), "the password is not echoed");
+
+  // the hotspot: plain HTTP, choosing a network and nothing else
+  admin::HotspotSite hotspot(device, "192.168.7.1");
+  Request spot;
+  spot.path = "/generate_204";
+  spot.host = "connectivitycheck.gstatic.com";
+  response = hotspot.handle(spot);
+  check(response.status == 302 && response.location == "http://192.168.7.1/", "any other name is sent to the page");
+  spot.host = "192.168.7.1";
+  spot.path = "/";
+  text = hotspot.handle(spot).body;
+  check(has(text, "action=/wifi") && !has(text, "href=/logs") && !has(text, "api_key"), "the page is the network form alone");
+  for (const char *path : {"/logs", "/device", "/save", "/login"}) {
+    spot.path = path;
+    check(hotspot.handle(spot).location == "/", "nothing else is there");
+  }
+  spot.path = "/scan";
+  check(hotspot.handle(spot).location == "/" && device.scans == 2, "scan again there too");
+  spot.post = true;
+  spot.path = "/wifi";
+  spot.body = "network=weak&password=bad";
+  check(hotspot.handle(spot).status == 400 && device.offered.ssid.empty(), "checked there too");
+  spot.body = "network=weak&password=longpassword";
+  device.joined = {};
+  text = hotspot.handle(spot).body;
+  check(device.offered.ssid == "weak" && device.joined.ssid.empty(), "a choice waits for the button");
+  check(has(text, "press the centre button") && has(text, "https://voice-pe-abc123.local"), "and says where to go next");
+
+  admin::PendingWifi pending;
+  admin::WifiEntry taken;
+  check(!pending.take(taken, 0) && !pending.waiting(0), "nothing waits at first");
+  pending.offer(device.offered, 1000);
+  check(pending.waiting(1000 + 59000) && !pending.waiting(1000 + 60000), "a choice waits 60 s");
+  check(!pending.take(taken, 70000), "and then is gone");
+  pending.offer(device.offered, 80000);
+  check(pending.take(taken, 81000) && taken.ssid == "weak" && !pending.take(taken, 81000), "and is taken once");
+
+  using admin::Press;
+  admin::HoldButton button;
+  button.press(100);
+  check(button.tick(200) == Press::NONE && button.countdown(200) == -1, "just pressed");
+  check(button.release(600) == Press::SHORT, "a short press acts on release");
+  button.press(1000);
+  check(button.countdown(1000 + 1500) == 0 && button.countdown(1000 + 5750) == 50, "then a countdown");
+  check(button.release(1000 + 5000) == Press::NONE && button.countdown(1000 + 6000) == -1, "let go, it is neither");
+  button.press(20000);
+  check(button.tick(29999) == Press::NONE, "not before 10 s");
+  check(button.tick(30000) == Press::RESET && button.tick(30100) == Press::NONE, "reset, once");
+  check(button.release(30200) == Press::NONE, "and no short press after it");
+  button.press(4294967000u);
+  check(button.release(100) == Press::SHORT, "the clock may wrap");
 
   response = site.handle(post("/logout", "", "token3"));
   check(has(response.set_cookie, "Max-Age=0") && has(site.handle(get("token3")).body, "action=/login"), "log out");

@@ -9,6 +9,7 @@
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
 
+#include "dns_server.h"
 #include "password.h"
 #include "settings_codec.h"
 #include "store.h"
@@ -17,6 +18,10 @@
 namespace esphome::admin_page {
 
 static const char *const TAG = "admin";
+
+// the device's address on its hotspot, as the wifi: ap: settings give it
+static const char *const HOTSPOT_ADDRESS = "192.168.7.1";
+static const uint8_t HOTSPOT_BYTES[4] = {192, 168, 7, 1};
 
 void AdminPage::setup() {
   // saved settings replace the YAML's, all of them
@@ -30,12 +35,15 @@ void AdminPage::setup() {
   }
   ::admin::store_read("password", this->password_);
   this->site_ = std::make_unique<::admin::Site>(*this, settings);
+  this->hotspot_site_ = std::make_unique<::admin::HotspotSite>(*this, HOTSPOT_ADDRESS);
   if (!::admin::device_certificate(this->certificate_) ||
-      !::admin::start_web_servers(*this->site_, this->certificate_))
+      !::admin::start_web_servers(*this->site_, *this->hotspot_site_, HOTSPOT_ADDRESS, this->certificate_) ||
+      !::admin::start_dns_server(this->hotspot_up_, HOTSPOT_BYTES))
     this->mark_failed();
 }
 
 void AdminPage::loop() {
+  this->hotspot_up_ = this->wifi_->hotspot();
   LockGuard guard(this->lock_);
   if (this->has_saved_) {
     this->voice_->configure(this->saved_);
@@ -45,6 +53,8 @@ void AdminPage::loop() {
   if (this->problem_ != this->voice_->last_problem())
     this->problem_ = this->voice_->last_problem();
 }
+
+std::string AdminPage::home_address() { return std::string("https://") + App.get_name().c_str() + ".local"; }
 
 void AdminPage::dump_config() {
   ESP_LOGCONFIG(TAG, "Settings page: https://%s.local, password %s", App.get_name().c_str(),

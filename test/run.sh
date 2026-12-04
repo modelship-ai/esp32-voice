@@ -24,6 +24,7 @@ mkdir -p "$out/include/esphome/components"
 ln -s "$here/../components/realtime" "$out/include/esphome/components/realtime"
 admin="$here/../components/admin_page"
 g++ -std=c++17 -Wall -I "$out/include" -I "$admin" "$here/admin_test.cpp" "$admin/form.cpp" "$admin/log_buffer.cpp" "$admin/log_text.cpp" "$admin/login.cpp" \
-  "$admin/pages.cpp" "$admin/settings_codec.cpp" "$admin/settings_form.cpp" "$admin/site.cpp" -o "$out/admin_test"
+  "$admin/pages.cpp" "$admin/settings_codec.cpp" "$admin/settings_form.cpp" "$admin/site.cpp" "$admin/html.cpp" \
+  "$admin/networks.cpp" "$admin/wifi_pages.cpp" "$admin/hotspot_site.cpp" -o "$out/admin_test"
 "$out/admin_test"
 rm -rf "$out"

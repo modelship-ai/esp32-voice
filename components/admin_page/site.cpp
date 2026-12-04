@@ -2,6 +2,7 @@
 
 #include "form.h"
 #include "settings_form.h"
+#include "wifi_pages.h"
 
 namespace admin {
 
@@ -16,21 +17,6 @@ std::string password_fault(const std::string &password, const std::string &repea
   if (password.size() < PASSWORD_MIN || password.size() > PASSWORD_MAX)
     return "The password needs " + std::to_string(PASSWORD_MIN) + " to " + std::to_string(PASSWORD_MAX) + " characters.";
   return password == repeat ? "" : "The two passwords differ.";
-}
-
-Response html(const std::string &body, int status = 200) {
-  Response response;
-  response.status = status;
-  response.body = body;
-  return response;
-}
-
-// After a form: the browser fetches the page afresh, so that reloading does not send the form again.
-Response redirect(const char *to) {
-  Response response;
-  response.status = 303;
-  response.location = to;
-  return response;
 }
 
 std::string session_cookie(const std::string &token) {
@@ -50,13 +36,20 @@ Response Site::handle(const Request &request) {
       Notice notice;
       if (request.query == "changed")
         notice.done = "The password is changed.";
-      return html(device_page(this->host_.firmware(), notice));
+      return html_response(device_page(this->host_.firmware(), notice));
     }
-    return redirect("/");
+    if (request.path == "/wifi" && this->logged_in(request)) {
+      if (request.query == "scan") {
+        this->host_.request_scan();
+        return redirect_to("/wifi");
+      }
+      return this->wifi_view({});
+    }
+    return redirect_to("/");
   }
   // another site's page must not post here
   if (!request.origin.empty() && request.origin != "https://" + request.host)
-    return html(login_page({"That request came from another page.", ""}), 403);
+    return html_response(login_page({"That request came from another page.", ""}), 403);
   if (request.path == "/setup")
     return this->setup(request);
   if (request.path == "/login")
@@ -67,14 +60,16 @@ Response Site::handle(const Request &request) {
     return this->save(request);
   if (request.path == "/password")
     return this->change_password(request);
-  return redirect("/");
+  if (request.path == "/wifi")
+    return this->change_wifi(request);
+  return redirect_to("/");
 }
 
 Response Site::show(const Request &request) {
   if (!this->host_.has_password())
-    return html(setup_page({}));
+    return html_response(setup_page({}));
   if (!this->logged_in(request))
-    return html(login_page({}));
+    return html_response(login_page({}));
   Notice notice;
   if (request.query == "saved")
     notice.done = "Saved. Your next question uses these settings.";
@@ -83,25 +78,25 @@ Response Site::show(const Request &request) {
 
 Response Site::setup(const Request &request) {
   if (this->host_.has_password())
-    return redirect("/");  // the password is set once
+    return redirect_to("/");  // the password is set once
   const Fields fields = parse_form(request.body);
   const std::string password = field(fields, "password");
   const std::string wrong = password_fault(password, field(fields, "repeat"));
   if (!wrong.empty())
-    return html(setup_page({wrong, ""}), 400);
+    return html_response(setup_page({wrong, ""}), 400);
   if (!this->host_.set_password(password))
-    return html(setup_page({"The password could not be stored.", ""}), 500);
+    return html_response(setup_page({"The password could not be stored.", ""}), 500);
   return this->start_session();
 }
 
 Response Site::log_in(const Request &request) {
   const int64_t wait = this->login_.wait_ms(this->host_.now_ms());
   if (wait > 0)
-    return html(login_page({"Wait " + std::to_string((wait + 999) / 1000) + " s before trying again.", ""}), 429);
+    return html_response(login_page({"Wait " + std::to_string((wait + 999) / 1000) + " s before trying again.", ""}), 429);
   const std::string password = field(parse_form(request.body), "password");
   if (password.size() > PASSWORD_MAX || !this->host_.check_password(password)) {
     this->login_.failed(this->host_.now_ms());
-    return html(login_page({"Wrong password.", ""}), 403);
+    return html_response(login_page({"Wrong password.", ""}), 403);
   }
   return this->start_session();
 }
@@ -109,21 +104,21 @@ Response Site::log_in(const Request &request) {
 Response Site::start_session() {
   const std::string token = this->host_.random_token();
   this->login_.succeeded(token, this->host_.now_ms());
-  Response response = redirect("/");
+  Response response = redirect_to("/");
   response.set_cookie = session_cookie(token);
   return response;
 }
 
 Response Site::log_out() {
   this->login_.end();
-  Response response = redirect("/");
+  Response response = redirect_to("/");
   response.set_cookie = session_cookie("");
   return response;
 }
 
 Response Site::save(const Request &request) {
   if (!this->logged_in(request))
-    return html(login_page({"Log in again; nothing was saved.", ""}), 403);
+    return html_response(login_page({"Log in again; nothing was saved.", ""}), 403);
   Settings typed;
   const std::string wrong = apply_settings_form(parse_form(request.body), this->settings_, typed);
   if (!wrong.empty())
@@ -131,15 +126,15 @@ Response Site::save(const Request &request) {
   if (!this->host_.save_settings(typed))
     return this->settings_view(typed, {"The settings could not be stored.", ""});
   this->settings_ = typed;
-  return redirect("/?saved");
+  return redirect_to("/?saved");
 }
 
 Response Site::change_password(const Request &request) {
   if (!this->logged_in(request))
-    return html(login_page({"Log in again; nothing was changed.", ""}), 403);
+    return html_response(login_page({"Log in again; nothing was changed.", ""}), 403);
   const Firmware firmware = this->host_.firmware();
   const auto refuse = [&](const std::string &why, int status) {
-    return html(device_page(firmware, {why, ""}), status);
+    return html_response(device_page(firmware, {why, ""}), status);
   };
   // guessing the current password here waits as guessing it at the login does
   const int64_t wait = this->login_.wait_ms(this->host_.now_ms());
@@ -183,9 +178,24 @@ Response Site::logs() {
   return response;
 }
 
+Response Site::wifi_view(const Notice &notice, int status) {
+  return html_response(wifi_page(this->host_.current_network(), this->host_.networks(), notice), status);
+}
+
+Response Site::change_wifi(const Request &request) {
+  if (!this->logged_in(request))
+    return html_response(login_page({"Log in again; nothing was changed.", ""}), 403);
+  WifiEntry entry;
+  const std::string wrong = wifi_entry(parse_form(request.body), entry);
+  if (!wrong.empty())
+    return this->wifi_view({wrong, ""}, 400);
+  this->host_.join_network(entry.ssid, entry.password);
+  return html_response(wifi_restarting_page(entry.ssid));
+}
+
 Response Site::settings_view(const Settings &shown, const Notice &notice) {
   // whether a key is stored is about the settings in use, not about a form that was refused
-  return html(settings_page(shown, !this->settings_.api_key.empty(), this->host_.last_problem(), notice),
+  return html_response(settings_page(shown, !this->settings_.api_key.empty(), this->host_.last_problem(), notice),
               notice.error.empty() ? 200 : 400);
 }
 

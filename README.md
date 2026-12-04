@@ -16,19 +16,32 @@ uvx --python 3.12 --from esphome==2026.11.0b4 esphome run voice-pe.yaml --device
 
 Leave out `--device` to update over Wi-Fi.
 
+## Setting up
+
+A device with no network opens an open hotspot named like itself (`voice-pe-xxxxxx`). Join it with a phone and open
+`http://192.168.7.1` (phones usually offer to), pick the network, and press the centre button within 60 s. The device
+restarts and joins it; its settings page is then at `https://voice-pe-xxxxxx.local`. The hotspot also comes back after a
+minute without the stored network, and goes once the device is on a network again. The settings page itself is never
+served on the hotspot.
+
+**Factory reset:** hold the centre button for 10 s (the ring fills red; let go earlier to cancel). It erases the
+network, settings, API key, password and certificate.
+
+Ring during setup: dim orange pulsing is waiting for setup, white pulsing is waiting for the button.
+
 ## Settings page
 
 `https://voice-pe-xxxxxx.local` (the log gives the name; the device's IP address works too). The certificate is the
 device's own, so the browser warns once. The first visit chooses the password; after that the page changes the server,
 key, model and assistant settings, and the next question uses them.
 
-**Logs** shows the device's information, warnings and errors since it started (the newest 100 KB), including what was
+**Wi-Fi** changes the network; the device restarts to join it. **Logs** shows the device's information, warnings and errors since it started (the newest 100 KB), including what was
 said and answered, never the key or password. **Device** changes the password and names the firmware version, which is
 `esphome.project.version` in `voice-pe.yaml`.
 
 The values in `voice-pe.yaml` are what a device starts with. Once the page has saved, the saved settings replace all
-of them, so editing the YAML changes nothing until the stored settings are erased. There is no factory reset yet: a
-forgotten password means erasing the device's storage over USB.
+of them, so editing the YAML changes nothing until a factory reset. A forgotten password needs one too. A network
+saved on the device is also dropped when a build with `wifi.ssid` set is flashed with a changed configuration.
 
 ## Server
 
@@ -53,6 +66,8 @@ certificate of a public authority, so a self-signed one isn't accepted. An `api_
 | `components/realtime/reply_player.*` | Plays a reply through an ESPHome speaker |
 | `components/realtime/marked_ring.*` | The audio buffers, which drop what belongs to an earlier turn |
 | `components/admin_page/site.*`, `pages.*`, `settings_form.*`, `login.*`, `form.*`, `settings_codec.*`, `log_buffer.*`, `log_text.*` | The settings page: what each request gets, its HTML, checks, login, storage format and the kept log; plain C++ |
+| `components/admin_page/hotspot_site.*`, `wifi_pages.*`, `networks.*`, `pending_wifi.h`, `hold_button.h` | Setup: the hotspot's page, the network forms, the confirmation and the button's two meanings; plain C++ |
+| `components/admin_page/wifi_link.*`, `setup_panel.*`, `dns_server.*` | The pages' way to ESPHome's Wi-Fi, the button and ring during setup, and the hotspot's name server |
 | `components/admin_page/web_server.*`, `store.*`, `password.*`, `certificate.*` | HTTPS and the port 80 redirect, flash storage, password hash and certificate; ESP-IDF |
 | `components/admin_page/admin_page.*`, `log_keeper.*` | The ESPHome components that tie the page to the voice and keep the log |
 | `server/assistant.yaml` | A modelship config with the pipeline the device uses |

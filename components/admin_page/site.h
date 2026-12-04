@@ -4,18 +4,19 @@
 // device is reached through SiteHost. Requests are handled one at a time.
 
 #include <cstdint>
-#include <functional>
 #include <string>
 
 #include "esphome/components/realtime/settings.h"
+#include "http.h"
 #include "log_buffer.h"
 #include "login.h"
+#include "networks.h"
 #include "pages.h"
 
 namespace admin {
 
 // What the page needs of the device.
-class SiteHost {
+class SiteHost : public virtual WifiHost {
  public:
   virtual bool has_password() = 0;
   // Stores the password. False when it could not.
@@ -32,34 +33,17 @@ class SiteHost {
   // The kept log: the number the next line will have, and the line at cursor (as LogBuffer::read).
   virtual uint32_t next_log_line() = 0;
   virtual bool read_log(LogCursor &cursor, LogLine &out) = 0;
+  // The network the device is on, empty when none.
+  virtual std::string current_network() = 0;
+  // Stores the network and restarts the device, which then joins it.
+  virtual void join_network(const std::string &ssid, const std::string &password) = 0;
 };
 
-struct Request {
-  bool post{false};
-  std::string path;     // without the query
-  std::string query;    // without the "?"
-  std::string body;
-  std::string session;  // the session cookie
-  std::string origin;   // the Origin header
-  std::string host;     // the Host header
-};
-
-// Sends a piece of a page. False when the browser is gone.
-using Write = std::function<bool(const std::string &)>;
-
-struct Response {
-  int status{200};
-  std::string body;        // HTML
-  std::string location;    // for a redirect
-  std::string set_cookie;  // the whole header
-  std::function<void(const Write &)> stream;  // writes a page too big to be body
-};
-
-class Site {
+class Site : public Handler {
  public:
   // settings: the ones in use.
   Site(SiteHost &host, const ::realtime::Settings &settings) : host_(host), settings_(settings) {}
-  Response handle(const Request &request);
+  Response handle(const Request &request) override;
 
  protected:
   Response show(const Request &request);
@@ -69,6 +53,8 @@ class Site {
   Response save(const Request &request);
   Response change_password(const Request &request);
   Response logs();
+  Response wifi_view(const Notice &notice, int status = 200);
+  Response change_wifi(const Request &request);
   Response start_session();
   Response settings_view(const ::realtime::Settings &shown, const Notice &notice);
   bool logged_in(const Request &request);

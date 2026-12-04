@@ -6,6 +6,7 @@
 #include <string>
 
 #include "esphome/components/realtime/settings.h"
+#include "html.h"
 #include "log_buffer.h"
 
 namespace admin {
@@ -19,11 +20,8 @@ struct Firmware {
   std::string built;  // when
 };
 
-// A line above a form: nothing, something that went wrong, or something that went well.
-struct Notice {
-  std::string error;
-  std::string done;
-};
+// The links between the pages of someone who is logged in.
+std::string nav();
 
 // The first visit: choosing the password.
 std::string setup_page(const Notice &notice);

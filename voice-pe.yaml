@@ -43,6 +43,15 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
   power_save_mode: none  # power saving delays audio
+  reboot_timeout: 0s  # without a network it waits for setup instead of restarting
+  # The setup hotspot, open and named after the device. It is up at once on a device with no network, and after
+  # a minute without the one it has. components/admin_page serves its page at this address.
+  ap:
+    ap_timeout: 1min
+    manual_ip:
+      static_ip: 192.168.7.1
+      gateway: 192.168.7.1
+      subnet: 255.255.255.0
 
 logger:
   level: DEBUG
@@ -144,6 +153,9 @@ switch:
     restore_mode: ALWAYS_OFF
 
 globals:
+  - id: reset_percent
+    type: int
+    initial_value: "0"
   - id: volume
     type: float
     restore_value: true
@@ -208,6 +220,8 @@ realtime:
   # blue: listening, yellow: thinking, green: speaking, red for 2 s: something failed (see the log)
   on_state:
     - lambda: |-
+        if (id(setup_panel).owns_ring())
+          return;
         if (x == "idle") {
           id(ring).turn_off().perform();
           return;
@@ -231,12 +245,45 @@ realtime:
           - delay: 2s
           - if:
               condition:
-                lambda: return id(voice).is_idle();  # not if a new turn has started meanwhile
+                # not if a new turn has started meanwhile, or setup has the ring
+                lambda: return id(voice).is_idle() && !id(setup_panel).owns_ring();
               then:
                 - light.turn_off: ring
 
-# https://<name>.local: the owner's settings page
+# https://<name>.local: the owner's settings page. Setup: the hotspot's page, and the centre button, which confirms
+# the network chosen there and, held for 10 s, erases the device. While setup has the ring: dim orange pulsing is
+# waiting for setup, white pulsing is waiting for the button, red filling up is the reset countdown.
 admin_page:
+  panel_id: setup_panel
+  button: center_button
+  on_short_press:
+    - lambda: |-
+        if (id(voice).is_idle()) {
+          id(voice).start();
+        } else {
+          id(voice).cancel();
+        }
+  on_ring:
+    - lambda: |-
+        if (x == "none") {
+          if (id(voice).is_idle())
+            id(ring).turn_off().perform();
+          return;
+        }
+        auto call = id(ring).turn_on();
+        call.set_brightness(0.6f);
+        if (x == "setup") {
+          call.set_rgb(1.0f, 0.35f, 0.0f);
+          call.set_effect("setup");
+        } else if (x == "confirm") {
+          call.set_rgb(1.0f, 1.0f, 1.0f);
+          call.set_effect("confirm");
+        } else {
+          id(reset_percent) = percent;
+          call.set_rgb(1.0f, 0.0f, 0.0f);
+          call.set_effect("countdown");
+        }
+        call.perform();
 
 power_supply:
   - id: led_power
@@ -252,6 +299,26 @@ light:
     rmt_symbols: 192
     default_transition_length: 0ms
     power_supply: led_power
+    effects:
+      - pulse:
+          name: setup
+          transition_length: 1.5s
+          update_interval: 1.5s
+          min_brightness: 0.05
+          max_brightness: 0.35
+      - pulse:
+          name: confirm
+          transition_length: 0.4s
+          update_interval: 0.4s
+          min_brightness: 0.1
+          max_brightness: 0.8
+      - addressable_lambda:
+          name: countdown
+          update_interval: 100ms
+          lambda: |-
+            const int lit = 1 + id(reset_percent) * (it.size() - 1) / 100;
+            for (int i = 0; i < it.size(); i++)
+              it[i] = i < lit ? current_color : Color(0, 0, 0);
 
 binary_sensor:
   - platform: gpio
@@ -259,13 +326,6 @@ binary_sensor:
     pin:
       number: GPIO0
       inverted: true
-    on_press:
-      - lambda: |-
-          if (id(voice).is_idle()) {
-            id(voice).start();
-          } else {
-            id(voice).cancel();
-          }
   - platform: gpio
     id: jack_plugged
     pin: GPIO17
