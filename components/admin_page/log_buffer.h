@@ -33,6 +33,8 @@ class LogBuffer {
   void add(uint32_t ms, uint8_t level, const char *text, size_t len);
   // The number the next line added will have.
   uint32_t next_line() const { return this->added_; }
+  // How many lines are kept.
+  uint32_t lines() const { return this->added_ - this->oldest_; }
   // The line at cursor, which moves past it. False when there is none yet. A cursor whose line has been dropped
   // goes on from the oldest.
   bool read(LogCursor &cursor, LogLine &out) const;

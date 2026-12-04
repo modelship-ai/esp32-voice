@@ -38,16 +38,17 @@ class AdminPage : public Component, public ::admin::SiteHost, public ::admin::Ho
   std::string last_problem() override;
   std::string random_token() override;
   int64_t now_ms() override;
-  ::admin::Firmware firmware() override;
+  uint32_t kept_log_lines() override { return this->logs_->lines(); }
   uint32_t next_log_line() override { return this->logs_->next_line(); }
   bool read_log(::admin::LogCursor &cursor, ::admin::LogLine &out) override { return this->logs_->read(cursor, out); }
-  std::string current_network() override { return this->wifi_->current_network(); }
+  ::admin::WifiStatus wifi_status() override { return this->wifi_->status(); }
   void join_network(const std::string &ssid, const std::string &password) override { this->wifi_->join({ssid, password}); }
   // WifiHost and HotspotHost, on either web server's task
   std::vector<::admin::Network> networks() override { return this->wifi_->networks(); }
   void request_scan() override { this->wifi_->request_scan(); }
   void offer_wifi(const ::admin::WifiEntry &entry) override { this->wifi_->offer(entry); }
-  std::string home_address() override;
+  // DeviceHost
+  ::admin::DeviceInfo info() override;
 
  protected:
   realtime_voice::RealtimeVoice *voice_{nullptr};

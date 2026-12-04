@@ -22,7 +22,7 @@ class WifiLink : public Component {
   // From any task.
   std::vector<::admin::Network> networks();
   void request_scan();
-  std::string current_network();
+  ::admin::WifiStatus status();
   void offer(const ::admin::WifiEntry &entry);
   // Stores the network and restarts, after long enough for the page's answer to leave.
   void join(const ::admin::WifiEntry &entry);
@@ -40,7 +40,7 @@ class WifiLink : public Component {
 
   Mutex lock_;  // guards what follows
   std::vector<::admin::Network> networks_;
-  std::string current_;
+  ::admin::WifiStatus status_;
   ::admin::PendingWifi pending_;
   ::admin::WifiEntry joining_;
   uint32_t join_asked_ms_{0};

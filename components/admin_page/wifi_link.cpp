@@ -26,9 +26,9 @@ void WifiLink::request_scan() {
   this->scan_wanted_ = true;
 }
 
-std::string WifiLink::current_network() {
+::admin::WifiStatus WifiLink::status() {
   LockGuard guard(this->lock_);
-  return this->current_;
+  return this->status_;
 }
 
 void WifiLink::offer(const ::admin::WifiEntry &entry) {
@@ -70,13 +70,22 @@ void WifiLink::copy_results() {
   std::vector<::admin::Network> seen;
   for (const auto &result : wifi->get_scan_result())
     seen.push_back({std::string(result.get_ssid().c_str()), result.get_rssi(), result.get_with_auth()});
-  std::string current;
+  ::admin::WifiStatus status;
   if (wifi->is_connected()) {
     char ssid[wifi::SSID_BUFFER_SIZE];
-    current = wifi->wifi_ssid_to(ssid);
+    status.ssid = wifi->wifi_ssid_to(ssid);
+    status.rssi = wifi->wifi_rssi();
+    for (const auto &address : wifi->wifi_sta_ip_addresses()) {
+      if (address.is_set() && address.is_ip4()) {
+        char text[network::IP_ADDRESS_BUFFER_SIZE];
+        address.str_to(text);
+        status.ip = text;
+        break;
+      }
+    }
   }
   LockGuard guard(this->lock_);
-  this->current_ = current;
+  this->status_ = status;
   if (!seen.empty())  // between scans the list is empty: the last one stays
     this->networks_ = ::admin::tidy_networks(seen);
 }

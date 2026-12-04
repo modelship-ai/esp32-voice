@@ -41,6 +41,11 @@ uint32_t LogKeeper::next_line() {
   return this->buffer_.next_line();
 }
 
+uint32_t LogKeeper::lines() {
+  LockGuard guard(this->lock_);
+  return this->buffer_.lines();
+}
+
 bool LogKeeper::read(::admin::LogCursor &cursor, ::admin::LogLine &out) {
   LockGuard guard(this->lock_);
   return this->buffer_.read(cursor, out);

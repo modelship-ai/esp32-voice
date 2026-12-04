@@ -7,6 +7,10 @@
 #include "hold_button.h"
 #include "hotspot_site.h"
 #include "log_text.h"
+#include "device_page.h"
+#include "logs_page.h"
+#include "page_writer.h"
+#include "wifi_pages.h"
 #include "pending_wifi.h"
 #include "settings_codec.h"
 #include "site.h"
@@ -30,12 +34,11 @@ struct Device : admin::SiteHost, admin::HotspotHost {
   std::vector<admin::Network> seen;
   admin::WifiEntry joined, offered;
   int scans = 0;
-  std::string current_network() override { return "Home <net>"; }
+  admin::WifiStatus wifi_status() override { return {"Home <net>", -41, "192.168.1.47"}; }
   void join_network(const std::string &ssid, const std::string &password) override { joined = {ssid, password}; }
   std::vector<admin::Network> networks() override { return seen; }
   void request_scan() override { scans++; }
   void offer_wifi(const admin::WifiEntry &entry) override { offered = entry; }
-  std::string home_address() override { return "https://voice-pe-abc123.local"; }
   std::string password, problem;
   Settings saved;
   int saves = 0, tokens = 0;
@@ -51,7 +54,8 @@ struct Device : admin::SiteHost, admin::HotspotHost {
   std::string last_problem() override { return problem; }
   std::string random_token() override { return "token" + std::to_string(++tokens); }
   int64_t now_ms() override { return now; }
-  admin::Firmware firmware() override { return {"9.8.7", "some day"}; }
+  admin::DeviceInfo info() override { return {"voice-pe-abc123", "9.8.7", "some day", "es.ph", "the chip", 4320, 62, 34, 2786}; }
+  uint32_t kept_log_lines() override { return log.lines(); }
   char room[2000];
   admin::LogBuffer log;
   Device() { log.use(room, sizeof(room)); }
@@ -88,16 +92,19 @@ static Request post(const char *path, const std::string &body, const std::string
   return request;
 }
 
-// All of a streamed page, and how many pieces it came in.
-static std::string streamed(const Response &response, int *pieces = nullptr) {
+// The page of a response, as the browser receives it, and in how many pieces.
+static std::string text_of(const Response &response, int *pieces = nullptr) {
   std::string all;
   int count = 0;
-  if (response.stream) {
-    response.stream([&](const std::string &piece) {
-      all += piece;
-      count++;
-      return true;
-    });
+  const admin::Write send = [&](const std::string &piece) {
+    all += piece;
+    count++;
+    return true;
+  };
+  if (response.page) {
+    admin::PageWriter out(send);
+    response.page(out);
+    out.finish();
   }
   if (pieces != nullptr)
     *pieces = count;
@@ -119,7 +126,7 @@ int main() {
   admin::Site site(device, built_in);
 
   // first visit: choose a password
-  check(has(site.handle(get()).body, "action=/setup"), "the first visit asks for a password");
+  check(has(text_of(site.handle(get())), "action=/setup"), "the first visit asks for a password");
   check(site.handle(post("/save", form("ws://x", "", ""))).status == 403, "nothing is saved without a password");
   check(site.handle(post("/setup", "password=short&repeat=short")).status == 400, "a short password is refused");
   check(site.handle(post("/setup", "password=long+enough&repeat=long+enougH")).status == 400, "a mistyped one too");
@@ -135,11 +142,11 @@ int main() {
         "it can't be set twice");
 
   // logged in or not
-  check(has(site.handle(get("token1")).body, "Be nice."), "the page shows the settings in use");
-  check(has(site.handle(get()).body, "action=/login"), "without the cookie it asks for the password");
-  check(has(site.handle(get("tokenX")).body, "action=/login"), "a made-up cookie is no login");
+  check(has(text_of(site.handle(get("token1"))), "Be nice."), "the page shows the settings in use");
+  check(has(text_of(site.handle(get())), "action=/login"), "without the cookie it asks for the password");
+  check(has(text_of(site.handle(get("tokenX"))), "action=/login"), "a made-up cookie is no login");
   device.now += admin::Login::IDLE_MS + 1;
-  check(has(site.handle(get("token1")).body, "action=/login"), "an unused session ends");
+  check(has(text_of(site.handle(get("token1"))), "action=/login"), "an unused session ends");
 
   // wrong passwords: longer and longer waits
   check(site.handle(post("/login", "password=wrong")).status == 403, "a wrong password is refused");
@@ -162,7 +169,7 @@ int main() {
         "line breaks are stored as one character");
   Request after = get("token2");
   after.query = "saved";
-  std::string shown = site.handle(after).body;
+  std::string shown = text_of(site.handle(after));
   check(has(shown, "Saved."), "it says so");
   check(!has(shown, "sk-secret123"), "the key is never shown");
   check(!has(shown, "<script>alert") && has(shown, "&lt;/textarea&gt;"), "text is escaped");
@@ -173,7 +180,7 @@ int main() {
         "an empty key field keeps the key; an empty prompt clears it");
   response = site.handle(post("/save", form("wss://evil.example/v1", "", ""), "token2"));
   check(response.status == 400 && device.saves == 2, "another server needs the key typed again");
-  check(!has(response.body, "sk-secret123"), "a refused form doesn't show it either");
+  check(!has(text_of(response), "sk-secret123"), "a refused form doesn't show it either");
   check(site.handle(post("/save", form("wss://api.openai.com/v1", "", "", "&remove_key=1"), "token2")).status == 303 &&
             device.saved.api_key.empty(),
         "or removed");
@@ -188,34 +195,34 @@ int main() {
         "the longest prompt fits");
 
   device.problem = "server error: <bad> voice";
-  check(has(site.handle(get("token2")).body, "server error: &lt;bad&gt; voice"), "the last problem is shown");
+  check(has(text_of(site.handle(get("token2"))), "server error: &lt;bad&gt; voice"), "the last problem is shown");
 
   // the logs and device pages are for who is logged in
   Request logs = get("token2"), page = get("token2"), stranger = get();
   logs.path = "/logs";
   page.path = "/device";
   stranger.path = "/logs";
-  check(site.handle(stranger).location == "/" && !site.handle(stranger).stream, "no logs without a login");
+  check(site.handle(stranger).location == "/" && !site.handle(stranger).page, "no logs without a login");
   stranger.path = "/device";
   check(site.handle(stranger).location == "/", "nor the device page");
   device.say(3, "realtime: You said: <b>hi</b>");
   device.say(1, "realtime: it broke");
-  std::string text = streamed(site.handle(logs));
-  check(has(text, "You said: &lt;b&gt;hi&lt;/b&gt;") && has(text, "class=\"log l1\"><time data-ms=2000>"),
+  std::string text = text_of(site.handle(logs));
+  check(has(text, "You said: &lt;b&gt;hi&lt;/b&gt;") && has(text, "class=\"log l1\"><time>+0:00:02</time><b>realtime</b> it broke</p>"),
         "the log is shown, escaped, with its level and time");
   check(text.find("You said") < text.find("it broke"), "oldest first");
   for (int i = 0; i < 100; i++)
     device.say(3, "line number " + std::to_string(i) + " " + std::string(80, 'x'));
   int pieces = 0;
-  text = streamed(site.handle(logs), &pieces);
+  text = text_of(site.handle(logs), &pieces);
   check(!has(text, "it broke") && has(text, "line number 99 ") && !has(text, "line number 50 "),
         "a full log drops its oldest lines");
-  check(has(text, "</html>"), "and the page is whole");
-  check(has(site.handle(page).body, "Firmware 9.8.7, built some day"), "the firmware is named");
+  check(has(text, "</html>") && pieces > 3, "and the page is whole, sent in pieces");
+  check(has(text_of(site.handle(page)), "<dt>Firmware</dt><dd>9.8.7</dd><dt>Built</dt><dd>some day</dd>"), "the firmware is named");
 
   // changing the password
   const auto change = [&](const char *current, const char *next, const char *session = "token2") {
-    return site.handle(post("/password", std::string("current=") + current + "&password=" + next + "&repeat=" + next,
+    return site.handle(post("/password", std::string("current=") + current + "&new=" + next + "&again=" + next,
                             session));
   };
   check(change("long+enough", "another+one", "").status == 403, "not without a login");
@@ -225,8 +232,8 @@ int main() {
   check(change("long+enough", "short").status == 400, "the new one has the same rules");
   response = change("long+enough", "another+one");
   check(response.location == "/device?changed" && device.password == "another one", "the password changes");
-  check(has(response.set_cookie, "session=token3;") && has(site.handle(get("token2")).body, "action=/login") &&
-            has(site.handle(get("token3")).body, "action=/save"),
+  check(has(response.set_cookie, "session=token3;") && has(text_of(site.handle(get("token2"))), "action=/login") &&
+            has(text_of(site.handle(get("token3"))), "action=/save"),
         "and the old session ends");
 
   // a log message as ESPHome writes it
@@ -256,21 +263,21 @@ int main() {
         "each named network once, strongest first");
   Request wifi = get("token3");
   wifi.path = "/wifi";
-  text = site.handle(wifi).body;
-  check(has(text, "Connected to Home &lt;net&gt;") && has(text, "value=\"Strong &quot;one&quot;\"") && has(text, "2.4 GHz"),
+  text = text_of(site.handle(wifi));
+  check(has(text, "Connected to <b>Home &lt;net&gt;</b>") && has(text, "value=\"Strong &quot;one&quot;\"") && has(text, "2.4 GHz"),
         "networks are listed, escaped");
   wifi.query = "scan";
   check(site.handle(wifi).location == "/wifi" && device.scans == 1, "scan again");
   stranger.path = "/wifi";
   check(site.handle(stranger).location == "/", "not without a login");
-  check(site.handle(post("/wifi", "network=weak&other=&password=longpassword")).status == 403 && device.joined.ssid.empty(),
+  check(site.handle(post("/wifi", "network=weak&hidden=&password=longpassword")).status == 403 && device.joined.ssid.empty(),
         "nor changed without one");
-  check(site.handle(post("/wifi", "other=&password=longpassword", "token3")).status == 400, "a network must be chosen");
+  check(site.handle(post("/wifi", "hidden=&password=longpassword", "token3")).status == 400, "a network must be chosen");
   check(site.handle(post("/wifi", "network=weak&password=short", "token3")).status == 400, "WPA passwords are 8 or more");
-  response = site.handle(post("/wifi", "network=weak&other=Hidden+one&password=longpassword", "token3"));
+  response = site.handle(post("/wifi", "network=weak&hidden=Hidden+one&password=longpassword", "token3"));
   check(response.status == 200 && device.joined.ssid == "Hidden one" && device.joined.password == "longpassword",
         "a typed name wins over the picked one");
-  check(!has(response.body, "longpassword"), "the password is not echoed");
+  check(!has(text_of(response), "longpassword"), "the password is not echoed");
 
   // the hotspot: plain HTTP, choosing a network and nothing else
   admin::HotspotSite hotspot(device, "192.168.7.1");
@@ -281,7 +288,7 @@ int main() {
   check(response.status == 302 && response.location == "http://192.168.7.1/", "any other name is sent to the page");
   spot.host = "192.168.7.1";
   spot.path = "/";
-  text = hotspot.handle(spot).body;
+  text = text_of(hotspot.handle(spot));
   check(has(text, "action=/wifi") && !has(text, "href=/logs") && !has(text, "api_key"), "the page is the network form alone");
   for (const char *path : {"/logs", "/device", "/save", "/login"}) {
     spot.path = path;
@@ -295,7 +302,7 @@ int main() {
   check(hotspot.handle(spot).status == 400 && device.offered.ssid.empty(), "checked there too");
   spot.body = "network=weak&password=longpassword";
   device.joined = {};
-  text = hotspot.handle(spot).body;
+  text = text_of(hotspot.handle(spot));
   check(device.offered.ssid == "weak" && device.joined.ssid.empty(), "a choice waits for the button");
   check(has(text, "press the centre button") && has(text, "https://voice-pe-abc123.local"), "and says where to go next");
 
@@ -323,8 +330,31 @@ int main() {
   button.press(4294967000u);
   check(button.release(100) == Press::SHORT, "the clock may wrap");
 
+  // what the design asks of every page: no script, and the log's newest line reachable without one
+  logs.session = page.session = "token3";
+  Request spot_page;
+  spot_page.path = "/";
+  spot_page.host = "192.168.7.1";
+  for (const std::string &shown : {text_of(site.handle(get("token3"))), text_of(site.handle(logs)), text_of(site.handle(page)),
+                                   text_of(site.handle(get())), text_of(hotspot.handle(spot_page))}) {
+    check(!has(shown, "<script") && has(shown, "<link rel=icon href=\"data:,\">"), "no script, no icon request");
+  }
+  check(has(text_of(site.handle(get("token3"))), "<a href=/logs#end>Logs</a>") && has(text_of(site.handle(logs)), "<div id=end>"),
+        "the logs open at their end");
+  Request again = logs;
+  again.query = "again";
+  const std::string first = text_of(site.handle(logs)), second = text_of(site.handle(again));
+  check(first.rfind("Refresh</a>") > first.rfind("</p>") && has(first, "href=\"/logs?again#end\">Refresh") &&
+            has(second, "href=\"/logs#end\">Refresh"),
+        "Refresh is below the lines and always changes the address");
+  check(admin::signal_bars(-41) == 4 && admin::signal_bars(-63) == 3 && admin::signal_bars(-76) == 2 && admin::signal_bars(-90) == 1,
+        "signal bars");
+  check(admin::since_start(4323000) == "+1:12:03" && admin::uptime_text(4320) == "1 h 12 min" &&
+            admin::uptime_text(59) == "0 min" && admin::uptime_text(183600) == "2 d 3 h",
+        "times");
+
   response = site.handle(post("/logout", "", "token3"));
-  check(has(response.set_cookie, "Max-Age=0") && has(site.handle(get("token3")).body, "action=/login"), "log out");
+  check(has(response.set_cookie, "Max-Age=0") && has(text_of(site.handle(get("token3"))), "action=/login"), "log out");
 
   // what is stored comes back as it was
   Settings full = built_in, back;

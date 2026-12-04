@@ -20,7 +20,7 @@ std::vector<Network> tidy_networks(const std::vector<Network> &seen) {
 }
 
 std::string wifi_entry(const Fields &fields, WifiEntry &out) {
-  const std::string typed = field(fields, "other");
+  const std::string typed = field(fields, "hidden");
   out.ssid = typed.empty() ? field(fields, "network") : typed;
   out.password = field(fields, "password");
   // the limits of the 802.11 standard and of WPA

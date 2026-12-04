@@ -6,17 +6,18 @@
 #include <cstdint>
 #include <string>
 
+#include "device_info.h"
 #include "esphome/components/realtime/settings.h"
+#include "html.h"
 #include "http.h"
 #include "log_buffer.h"
 #include "login.h"
 #include "networks.h"
-#include "pages.h"
 
 namespace admin {
 
 // What the page needs of the device.
-class SiteHost : public virtual WifiHost {
+class SiteHost : public virtual WifiHost, public virtual DeviceHost {
  public:
   virtual bool has_password() = 0;
   // Stores the password. False when it could not.
@@ -29,12 +30,10 @@ class SiteHost : public virtual WifiHost {
   // A secret nobody can guess.
   virtual std::string random_token() = 0;
   virtual int64_t now_ms() = 0;
-  virtual Firmware firmware() = 0;
   // The kept log: the number the next line will have, and the line at cursor (as LogBuffer::read).
   virtual uint32_t next_log_line() = 0;
+  virtual uint32_t kept_log_lines() = 0;
   virtual bool read_log(LogCursor &cursor, LogLine &out) = 0;
-  // The network the device is on, empty when none.
-  virtual std::string current_network() = 0;
   // Stores the network and restarts the device, which then joins it.
   virtual void join_network(const std::string &ssid, const std::string &password) = 0;
 };
@@ -52,8 +51,11 @@ class Site : public Handler {
   Response log_out();
   Response save(const Request &request);
   Response change_password(const Request &request);
-  Response logs();
+  Response logs(bool again);
   Response wifi_view(const Notice &notice, int status = 200);
+  Response login_view(const Notice &notice, int status = 200);
+  Response password_view(const Notice &notice, int status = 200);
+  Response device_view(const Notice &notice, int status = 200);
   Response change_wifi(const Request &request);
   Response start_session();
   Response settings_view(const ::realtime::Settings &shown, const Notice &notice);

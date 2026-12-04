@@ -15,9 +15,17 @@ struct Network {
   bool locked{false};
 };
 
+// The network the device is on; ssid is empty when it is on none.
+struct WifiStatus {
+  std::string ssid;
+  int rssi{0};
+  std::string ip;
+};
+
 // What the pages need of the radio.
 class WifiHost {
  public:
+  virtual WifiStatus wifi_status() = 0;
   // The networks last seen, each once, strongest first.
   virtual std::vector<Network> networks() = 0;
   virtual void request_scan() = 0;

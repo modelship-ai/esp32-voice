@@ -1,13 +1,16 @@
 #include "admin_page.h"
 
 #include <cstdio>
+#include <ctime>
 
+#include <esp_chip_info.h>
 #include <esp_heap_caps.h>
 #include <esp_random.h>
 #include <esp_timer.h>
 
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
+#include "esphome/core/version.h"
 
 #include "dns_server.h"
 #include "password.h"
@@ -53,8 +56,6 @@ void AdminPage::loop() {
   if (this->problem_ != this->voice_->last_problem())
     this->problem_ = this->voice_->last_problem();
 }
-
-std::string AdminPage::home_address() { return std::string("https://") + App.get_name().c_str() + ".local"; }
 
 void AdminPage::dump_config() {
   ESP_LOGCONFIG(TAG, "Settings page: https://%s.local, password %s", App.get_name().c_str(),
@@ -105,15 +106,31 @@ std::string AdminPage::random_token() {
 
 int64_t AdminPage::now_ms() { return esp_timer_get_time() / 1000; }
 
-::admin::Firmware AdminPage::firmware() {
-  char built[Application::BUILD_TIME_STR_SIZE];
-  App.get_build_time_string(built);
+::admin::DeviceInfo AdminPage::info() {
+  ::admin::DeviceInfo info;
+  info.name = App.get_name().c_str();
 #ifdef ESPHOME_PROJECT_VERSION
-  const char *version = ESPHOME_PROJECT_VERSION;
+  info.version = ESPHOME_PROJECT_VERSION;
 #else
-  const char *version = "without a number";
+  info.version = "without a number";
 #endif
-  return {version, built};
+  const time_t built = App.get_build_time();
+  struct tm utc = {};
+  char when[24] = "";
+  if (gmtime_r(&built, &utc) != nullptr)
+    std::strftime(when, sizeof(when), "%Y-%m-%d %H:%M UTC", &utc);
+  info.built = when;
+  info.esphome = ESPHOME_VERSION;
+  esp_chip_info_t chip;
+  esp_chip_info(&chip);
+  char model[32];
+  std::snprintf(model, sizeof(model), "ESP32-S3 rev%d.%d", chip.revision / 100, chip.revision % 100);
+  info.chip = model;
+  info.uptime_s = esp_timer_get_time() / 1000000;
+  info.internal_free_kb = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024;
+  info.internal_lowest_kb = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024;
+  info.psram_free_kb = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024;
+  return info;
 }
 
 }  // namespace esphome::admin_page

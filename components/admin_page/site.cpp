@@ -1,7 +1,11 @@
 #include "site.h"
 
+#include "device_page.h"
 #include "form.h"
+#include "login_pages.h"
+#include "logs_page.h"
 #include "settings_form.h"
+#include "settings_page.h"
 #include "wifi_pages.h"
 
 namespace admin {
@@ -9,8 +13,6 @@ namespace admin {
 using ::realtime::Settings;
 
 namespace {
-
-constexpr size_t PIECE_BYTES = 2048;  // of a streamed page
 
 // Why password can't be the page's, or an empty string.
 std::string password_fault(const std::string &password, const std::string &repeat) {
@@ -31,12 +33,12 @@ Response Site::handle(const Request &request) {
       return this->show(request);
     // the other pages are for who is logged in
     if (request.path == "/logs" && this->logged_in(request))
-      return this->logs();
+      return this->logs(request.query == "again");
     if (request.path == "/device" && this->logged_in(request)) {
       Notice notice;
       if (request.query == "changed")
         notice.done = "The password is changed.";
-      return html_response(device_page(this->host_.firmware(), notice));
+      return this->device_view(notice);
     }
     if (request.path == "/wifi" && this->logged_in(request)) {
       if (request.query == "scan") {
@@ -49,7 +51,7 @@ Response Site::handle(const Request &request) {
   }
   // another site's page must not post here
   if (!request.origin.empty() && request.origin != "https://" + request.host)
-    return html_response(login_page({"That request came from another page.", ""}), 403);
+    return this->login_view({"That request came from another page.", ""}, 403);
   if (request.path == "/setup")
     return this->setup(request);
   if (request.path == "/login")
@@ -67,12 +69,12 @@ Response Site::handle(const Request &request) {
 
 Response Site::show(const Request &request) {
   if (!this->host_.has_password())
-    return html_response(setup_page({}));
+    return this->password_view({});
   if (!this->logged_in(request))
-    return html_response(login_page({}));
+    return this->login_view({});
   Notice notice;
   if (request.query == "saved")
-    notice.done = "Saved. Your next question uses these settings.";
+    notice.done = "Saved. New settings in use.";
   return this->settings_view(this->settings_, notice);
 }
 
@@ -83,20 +85,20 @@ Response Site::setup(const Request &request) {
   const std::string password = field(fields, "password");
   const std::string wrong = password_fault(password, field(fields, "repeat"));
   if (!wrong.empty())
-    return html_response(setup_page({wrong, ""}), 400);
+    return this->password_view({wrong, ""}, 400);
   if (!this->host_.set_password(password))
-    return html_response(setup_page({"The password could not be stored.", ""}), 500);
+    return this->password_view({"The password could not be stored.", ""}, 500);
   return this->start_session();
 }
 
 Response Site::log_in(const Request &request) {
   const int64_t wait = this->login_.wait_ms(this->host_.now_ms());
   if (wait > 0)
-    return html_response(login_page({"Wait " + std::to_string((wait + 999) / 1000) + " s before trying again.", ""}), 429);
+    return this->login_view({"Wait " + std::to_string((wait + 999) / 1000) + " s before trying again.", ""}, 429);
   const std::string password = field(parse_form(request.body), "password");
   if (password.size() > PASSWORD_MAX || !this->host_.check_password(password)) {
     this->login_.failed(this->host_.now_ms());
-    return html_response(login_page({"Wrong password.", ""}), 403);
+    return this->login_view({"Wrong password.", ""}, 403);
   }
   return this->start_session();
 }
@@ -118,7 +120,7 @@ Response Site::log_out() {
 
 Response Site::save(const Request &request) {
   if (!this->logged_in(request))
-    return html_response(login_page({"Log in again; nothing was saved.", ""}), 403);
+    return this->login_view({"Log in again; nothing was saved.", ""}, 403);
   Settings typed;
   const std::string wrong = apply_settings_form(parse_form(request.body), this->settings_, typed);
   if (!wrong.empty())
@@ -131,11 +133,8 @@ Response Site::save(const Request &request) {
 
 Response Site::change_password(const Request &request) {
   if (!this->logged_in(request))
-    return html_response(login_page({"Log in again; nothing was changed.", ""}), 403);
-  const Firmware firmware = this->host_.firmware();
-  const auto refuse = [&](const std::string &why, int status) {
-    return html_response(device_page(firmware, {why, ""}), status);
-  };
+    return this->login_view({"Log in again; nothing was changed.", ""}, 403);
+  const auto refuse = [&](const std::string &why, int status) { return this->device_view({why, ""}, status); };
   // guessing the current password here waits as guessing it at the login does
   const int64_t wait = this->login_.wait_ms(this->host_.now_ms());
   if (wait > 0)
@@ -146,8 +145,8 @@ Response Site::change_password(const Request &request) {
     this->login_.failed(this->host_.now_ms());
     return refuse("The current password is wrong.", 403);
   }
-  const std::string password = field(fields, "password");
-  const std::string wrong = password_fault(password, field(fields, "repeat"));
+  const std::string password = field(fields, "new");
+  const std::string wrong = password_fault(password, field(fields, "again"));
   if (!wrong.empty())
     return refuse(wrong, 400);
   if (!this->host_.set_password(password))
@@ -157,46 +156,64 @@ Response Site::change_password(const Request &request) {
   return response;
 }
 
-Response Site::logs() {
-  Response response;
-  response.stream = [this](const Write &write) {
+Response Site::logs(bool again) {
+  return page_response([this, again](PageWriter &out) {
+    const DeviceInfo info = this->host_.info();
     // up to what there is now, or reading could go on as long as the device logs
     const uint32_t end = this->host_.next_log_line();
-    std::string piece = logs_head();
+    const uint32_t count = this->host_.kept_log_lines();
+    logs_start(out, info);
     LogCursor cursor;
     LogLine line;
-    while (cursor.line < end && this->host_.read_log(cursor, line)) {
-      piece += logs_line(line);
-      if (piece.size() >= PIECE_BYTES) {
-        if (!write(piece))
-          return;
-        piece.clear();
-      }
-    }
-    write(piece + logs_tail(static_cast<uint32_t>(this->host_.now_ms())));
-  };
-  return response;
+    while (out.open() && cursor.line < end && this->host_.read_log(cursor, line))
+      logs_line(out, line);
+    logs_end(out, info, count, again);
+  });
 }
 
 Response Site::wifi_view(const Notice &notice, int status) {
-  return html_response(wifi_page(this->host_.current_network(), this->host_.networks(), notice), status);
+  const DeviceInfo info = this->host_.info();
+  const WifiStatus wifi = this->host_.wifi_status();
+  const std::vector<Network> networks = this->host_.networks();
+  return page_response([=](PageWriter &out) { wifi_page(out, info, wifi, networks, notice); }, status);
 }
 
 Response Site::change_wifi(const Request &request) {
   if (!this->logged_in(request))
-    return html_response(login_page({"Log in again; nothing was changed.", ""}), 403);
+    return this->login_view({"Log in again; nothing was changed.", ""}, 403);
   WifiEntry entry;
   const std::string wrong = wifi_entry(parse_form(request.body), entry);
   if (!wrong.empty())
     return this->wifi_view({wrong, ""}, 400);
   this->host_.join_network(entry.ssid, entry.password);
-  return html_response(wifi_restarting_page(entry.ssid));
+  const DeviceInfo info = this->host_.info();
+  const std::string ssid = entry.ssid;
+  return page_response([=](PageWriter &out) { wifi_restarting_page(out, info, ssid); });
 }
 
+// The pages are written when they are sent, from copies taken here.
 Response Site::settings_view(const Settings &shown, const Notice &notice) {
   // whether a key is stored is about the settings in use, not about a form that was refused
-  return html_response(settings_page(shown, !this->settings_.api_key.empty(), this->host_.last_problem(), notice),
-              notice.error.empty() ? 200 : 400);
+  const bool key_set = !this->settings_.api_key.empty();
+  const std::string problem = this->host_.last_problem();
+  const DeviceInfo info = this->host_.info();
+  return page_response([=](PageWriter &out) { settings_page(out, info, shown, key_set, problem, notice); },
+                       notice.error.empty() ? 200 : 400);
+}
+
+Response Site::login_view(const Notice &notice, int status) {
+  const DeviceInfo info = this->host_.info();
+  return page_response([=](PageWriter &out) { login_page(out, info, notice); }, status);
+}
+
+Response Site::password_view(const Notice &notice, int status) {
+  const DeviceInfo info = this->host_.info();
+  return page_response([=](PageWriter &out) { setup_page(out, info, notice); }, status);
+}
+
+Response Site::device_view(const Notice &notice, int status) {
+  const DeviceInfo info = this->host_.info();
+  return page_response([=](PageWriter &out) { device_page(out, info, notice); }, status);
 }
 
 bool Site::logged_in(const Request &request) {

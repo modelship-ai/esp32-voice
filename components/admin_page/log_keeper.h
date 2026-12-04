@@ -16,6 +16,7 @@ class LogKeeper : public Component {
 
   // Safe from any task.
   uint32_t next_line();
+  uint32_t lines();
   bool read(::admin::LogCursor &cursor, ::admin::LogLine &out);
 
  protected:

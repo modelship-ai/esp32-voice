@@ -36,7 +36,8 @@ device's own, so the browser warns once. The first visit chooses the password; a
 key, model and assistant settings, and the next question uses them.
 
 **Wi-Fi** changes the network; the device restarts to join it. **Logs** shows the device's information, warnings and errors since it started (the newest 100 KB), including what was
-said and answered, never the key or password. **Device** changes the password and names the firmware version, which is
+said and answered, never the key or password. Each line's time counts from the device's start, as it has no clock. The pages use no
+scripts; their styles and logo are in `components/admin_page/styles.h`. **Device** changes the password and names the firmware version, which is
 `esphome.project.version` in `voice-pe.yaml`.
 
 The values in `voice-pe.yaml` are what a device starts with. Once the page has saved, the saved settings replace all
@@ -65,7 +66,7 @@ certificate of a public authority, so a self-signed one isn't accepted. An `api_
 | `components/realtime/realtime_voice.*` | The ESPHome component: states and timeouts |
 | `components/realtime/reply_player.*` | Plays a reply through an ESPHome speaker |
 | `components/realtime/marked_ring.*` | The audio buffers, which drop what belongs to an earlier turn |
-| `components/admin_page/site.*`, `pages.*`, `settings_form.*`, `login.*`, `form.*`, `settings_codec.*`, `log_buffer.*`, `log_text.*` | The settings page: what each request gets, its HTML, checks, login, storage format and the kept log; plain C++ |
+| `components/admin_page/site.*`, `*_page.*`, `*_pages.*`, `html.*`, `page_writer.*`, `styles.h`, `settings_form.*`, `login.*`, `form.*`, `settings_codec.*`, `log_buffer.*`, `log_text.*` | The settings page: what each request gets, one file per screen, sent in pieces; checks, login, storage format and the kept log; plain C++ |
 | `components/admin_page/hotspot_site.*`, `wifi_pages.*`, `networks.*`, `pending_wifi.h`, `hold_button.h` | Setup: the hotspot's page, the network forms, the confirmation and the button's two meanings; plain C++ |
 | `components/admin_page/wifi_link.*`, `setup_panel.*`, `dns_server.*` | The pages' way to ESPHome's Wi-Fi, the button and ring during setup, and the hotspot's name server |
 | `components/admin_page/web_server.*`, `store.*`, `password.*`, `certificate.*` | HTTPS and the port 80 redirect, flash storage, password hash and certificate; ESP-IDF |

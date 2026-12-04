@@ -20,12 +20,15 @@ struct Request {
 // Sends a piece of a page. False when the browser is gone.
 using Write = std::function<bool(const std::string &)>;
 
+class PageWriter;
+// Writes one page, when the response is sent.
+using Page = std::function<void(PageWriter &)>;
+
 struct Response {
   int status{200};
-  std::string body;        // HTML
+  Page page;               // empty for a redirect
   std::string location;    // for a redirect
   std::string set_cookie;  // the whole header
-  std::function<void(const Write &)> stream;  // writes a page too big to be body
 };
 
 // What one of the device's web servers answers with. Requests are handled one at a time.
@@ -34,10 +37,10 @@ class Handler {
   virtual Response handle(const Request &request) = 0;
 };
 
-inline Response html_response(const std::string &body, int status = 200) {
+inline Response page_response(Page page, int status = 200) {
   Response response;
   response.status = status;
-  response.body = body;
+  response.page = std::move(page);
   return response;
 }
 

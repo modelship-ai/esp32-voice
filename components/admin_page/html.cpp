@@ -1,53 +1,89 @@
 #include "html.h"
 
-#include "form.h"
+#include "styles.h"
 
 namespace admin {
 
 namespace {
 
-const char STYLE[] = R"(
-:root{color-scheme:light dark;--line:#8886;--bad:#c62828;--good:#2e7d32}
-body{font:16px/1.4 system-ui,sans-serif;max-width:34em;margin:0 auto;padding:16px}
-h1{font-size:1.4em}fieldset{border:1px solid var(--line);border-radius:8px;margin:0 0 16px}
-legend{font-weight:600}label{display:block;margin:12px 0 4px}
-input,select,textarea{box-sizing:border-box;width:100%;font:inherit;padding:8px}
-input[type=checkbox],input[type=radio]{width:auto;margin-right:8px}
-button{font:inherit;padding:10px 20px;margin:4px 0}
-small{display:block;opacity:.7;margin-top:4px}
-nav{display:flex;gap:16px;align-items:center;margin-bottom:16px}nav form{margin-left:auto}
-nav button{padding:6px 12px}
-.log{font:13px/1.4 ui-monospace,monospace;margin:0;padding:4px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
-.log time{opacity:.6;margin-right:8px}.l1{color:var(--bad)}.l2{color:#b57c00}
-.error,.done,.warn{border-left:4px solid;padding:8px 12px;overflow-wrap:anywhere}
-.error{border-color:var(--bad)}.done{border-color:var(--good)}.warn{border-color:#e6a100}
-)";
+struct Link {
+  Section section;
+  const char *path;
+  const char *label;
+};
+// "#end" opens the logs at their newest line, there being no script to scroll there
+const Link LINKS[] = {{Section::SETTINGS, "/", "Settings"},
+                      {Section::WIFI, "/wifi", "Wi-Fi"},
+                      {Section::LOGS, "/logs#end", "Logs"},
+                      {Section::DEVICE, "/device", "Device"}};
 
 }  // namespace
 
-std::string page_head() {
-  return std::string("<!doctype html><html lang=en><head><meta charset=utf-8>"
-                     "<meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Voice PE</title><style>") +
-         STYLE + "</style></head><body><h1>Voice PE</h1>";
+void begin_page(PageWriter &out, const char *title, const char *style) {
+  out.raw("<!doctype html><html lang=en><head><meta charset=utf-8>"
+          "<meta name=viewport content=\"width=device-width,initial-scale=1\">"
+          "<link rel=icon href=\"data:,\"><title>")  // or the browser asks for an icon on a connection of its own
+      .raw(title)
+      .raw(" \xc2\xb7 Voice PE</title><style>")
+      .raw(styles::BASE)
+      .raw(style)
+      .raw("</style></head><body>");
 }
 
-const char PAGE_END[] = "</body></html>";
-
-std::string page(const std::string &body) { return page_head() + body + PAGE_END; }
-
-std::string line(const char *kind, const std::string &text) {
-  return text.empty() ? "" : std::string("<p class=") + kind + " role=status>" + escape_html(text) + "</p>";
+void page_header(PageWriter &out, const DeviceInfo &info, Section section) {
+  out.raw("<header>").raw(styles::LOGO).raw("<div><h1>Voice PE</h1><small>").text(info.name).raw("</small></div>");
+  if (section != Section::NONE)
+    out.raw("<form method=post action=/logout><button class=ghost>Log out</button></form>");
+  out.raw("</header>");
+  if (section != Section::NONE) {
+    out.raw("<nav>");
+    for (const Link &link : LINKS) {
+      out.raw("<a href=").raw(link.path).raw(link.section == section ? " aria-current=page>" : ">").raw(link.label);
+      out.raw("</a>");
+    }
+    out.raw("</nav>");
+  }
+  out.raw("<main>");
 }
 
-std::string lines(const Notice &notice) { return line("error", notice.error) + line("done", notice.done); }
+void login_header(PageWriter &out, const DeviceInfo &info) {
+  out.raw("<main class=login>").raw(styles::LOGO).raw("<h1>Voice PE</h1><small>").text(info.name).raw("</small>");
+}
 
-std::string hint(const char *text) { return text == nullptr ? "" : std::string("<small>") + text + "</small>"; }
+void end_page(PageWriter &out, const DeviceInfo &info) {
+  out.raw("</main><footer>Firmware ")
+      .text(info.version)
+      .raw(" \xc2\xb7 powered by <a href=https://github.com/modelship-ai/modelship>modelship</a></footer></body></html>");
+}
 
-// A labelled input; attributes go into the tag as they are.
-std::string input(const char *name, const char *label, const std::string &value, const std::string &attributes,
-                  const char *help) {
-  return std::string("<label for=") + name + ">" + label + "</label><input id=" + name + " name=" + name +
-         " value=\"" + escape_html(value) + "\" " + attributes + ">" + hint(help);
+void paragraph(PageWriter &out, const char *kind, const std::string &text) {
+  if (!text.empty())
+    out.raw("<p class=").raw(kind).raw(" role=status>").text(text).raw("</p>");
+}
+
+void notices(PageWriter &out, const Notice &notice) {
+  paragraph(out, "error", notice.error);
+  paragraph(out, "done", notice.done);
+}
+
+void hint(PageWriter &out, const char *text) {
+  if (text != nullptr)
+    out.raw("<small>").raw(text).raw("</small>");
+}
+
+void input(PageWriter &out, const char *name, const char *label, const std::string &value, const char *attributes,
+           const char *help) {
+  out.raw("<label for=").raw(name).raw(">").raw(label).raw("</label><input id=").raw(name).raw(" name=").raw(name);
+  if (!value.empty())
+    out.raw(" value=\"").text(value).raw("\"");
+  out.raw(" ").raw(attributes).raw(">");
+  hint(out, help);
+}
+
+void password_input(PageWriter &out, const char *name, const char *label, const char *attributes, const char *id) {
+  const char *known_as = id != nullptr ? id : name;
+  out.raw("<label for=").raw(known_as).raw(">").raw(label).raw("</label><input id=").raw(known_as).raw(" name=").raw(name);
+  out.raw(" type=password ").raw(attributes).raw(">");
 }
 
 }  // namespace admin

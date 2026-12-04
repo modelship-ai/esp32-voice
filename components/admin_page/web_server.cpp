@@ -7,6 +7,8 @@
 #include <esp_log.h>
 #include <lwip/sockets.h>
 
+#include "page_writer.h"
+
 namespace admin {
 
 static const char *const TAG = "admin.web";
@@ -107,19 +109,22 @@ static esp_err_t answer(httpd_req_t *req, Handler &handler) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   httpd_resp_set_hdr(req, "Content-Security-Policy",
-                     "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; "
+                     "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; "
                      "frame-ancestors 'none'");
   if (!response.location.empty())
     httpd_resp_set_hdr(req, "Location", response.location.c_str());
   if (!response.set_cookie.empty())
     httpd_resp_set_hdr(req, "Set-Cookie", response.set_cookie.c_str());
-  if (!response.stream)
-    return httpd_resp_send(req, response.body.data(), response.body.size());
+  if (!response.page)
+    return httpd_resp_send(req, nullptr, 0);
   esp_err_t err = ESP_OK;
-  response.stream([&](const std::string &piece) {
+  const Write send = [&](const std::string &piece) {
     err = httpd_resp_send_chunk(req, piece.data(), piece.size());
     return err == ESP_OK;
-  });
+  };
+  PageWriter out(send);
+  response.page(out);
+  out.finish();
   return err == ESP_OK ? httpd_resp_send_chunk(req, nullptr, 0) : err;
 }
 
