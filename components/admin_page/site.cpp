@@ -9,6 +9,15 @@ using ::realtime::Settings;
 
 namespace {
 
+constexpr size_t PIECE_BYTES = 2048;  // of a streamed page
+
+// Why password can't be the page's, or an empty string.
+std::string password_fault(const std::string &password, const std::string &repeat) {
+  if (password.size() < PASSWORD_MIN || password.size() > PASSWORD_MAX)
+    return "The password needs " + std::to_string(PASSWORD_MIN) + " to " + std::to_string(PASSWORD_MAX) + " characters.";
+  return password == repeat ? "" : "The two passwords differ.";
+}
+
 Response html(const std::string &body, int status = 200) {
   Response response;
   response.status = status;
@@ -31,8 +40,20 @@ std::string session_cookie(const std::string &token) {
 }  // namespace
 
 Response Site::handle(const Request &request) {
-  if (!request.post)
-    return request.path == "/" ? this->show(request) : redirect("/");
+  if (!request.post) {
+    if (request.path == "/")
+      return this->show(request);
+    // the other pages are for who is logged in
+    if (request.path == "/logs" && this->logged_in(request))
+      return this->logs();
+    if (request.path == "/device" && this->logged_in(request)) {
+      Notice notice;
+      if (request.query == "changed")
+        notice.done = "The password is changed.";
+      return html(device_page(this->host_.firmware(), notice));
+    }
+    return redirect("/");
+  }
   // another site's page must not post here
   if (!request.origin.empty() && request.origin != "https://" + request.host)
     return html(login_page({"That request came from another page.", ""}), 403);
@@ -44,6 +65,8 @@ Response Site::handle(const Request &request) {
     return this->log_out();
   if (request.path == "/save")
     return this->save(request);
+  if (request.path == "/password")
+    return this->change_password(request);
   return redirect("/");
 }
 
@@ -63,13 +86,9 @@ Response Site::setup(const Request &request) {
     return redirect("/");  // the password is set once
   const Fields fields = parse_form(request.body);
   const std::string password = field(fields, "password");
-  if (password.size() < PASSWORD_MIN || password.size() > PASSWORD_MAX)
-    return html(setup_page({"The password needs " + std::to_string(PASSWORD_MIN) + " to " +
-                                std::to_string(PASSWORD_MAX) + " characters.",
-                            ""}),
-                400);
-  if (password != field(fields, "repeat"))
-    return html(setup_page({"The two passwords differ.", ""}), 400);
+  const std::string wrong = password_fault(password, field(fields, "repeat"));
+  if (!wrong.empty())
+    return html(setup_page({wrong, ""}), 400);
   if (!this->host_.set_password(password))
     return html(setup_page({"The password could not be stored.", ""}), 500);
   return this->start_session();
@@ -113,6 +132,55 @@ Response Site::save(const Request &request) {
     return this->settings_view(typed, {"The settings could not be stored.", ""});
   this->settings_ = typed;
   return redirect("/?saved");
+}
+
+Response Site::change_password(const Request &request) {
+  if (!this->logged_in(request))
+    return html(login_page({"Log in again; nothing was changed.", ""}), 403);
+  const Firmware firmware = this->host_.firmware();
+  const auto refuse = [&](const std::string &why, int status) {
+    return html(device_page(firmware, {why, ""}), status);
+  };
+  // guessing the current password here waits as guessing it at the login does
+  const int64_t wait = this->login_.wait_ms(this->host_.now_ms());
+  if (wait > 0)
+    return refuse("Wait " + std::to_string((wait + 999) / 1000) + " s before trying again.", 429);
+  const Fields fields = parse_form(request.body);
+  const std::string current = field(fields, "current");
+  if (current.size() > PASSWORD_MAX || !this->host_.check_password(current)) {
+    this->login_.failed(this->host_.now_ms());
+    return refuse("The current password is wrong.", 403);
+  }
+  const std::string password = field(fields, "password");
+  const std::string wrong = password_fault(password, field(fields, "repeat"));
+  if (!wrong.empty())
+    return refuse(wrong, 400);
+  if (!this->host_.set_password(password))
+    return refuse("The password could not be stored.", 500);
+  Response response = this->start_session();  // a new session: any other cookie stops working
+  response.location = "/device?changed";
+  return response;
+}
+
+Response Site::logs() {
+  Response response;
+  response.stream = [this](const Write &write) {
+    // up to what there is now, or reading could go on as long as the device logs
+    const uint32_t end = this->host_.next_log_line();
+    std::string piece = logs_head();
+    LogCursor cursor;
+    LogLine line;
+    while (cursor.line < end && this->host_.read_log(cursor, line)) {
+      piece += logs_line(line);
+      if (piece.size() >= PIECE_BYTES) {
+        if (!write(piece))
+          return;
+        piece.clear();
+      }
+    }
+    write(piece + logs_tail(static_cast<uint32_t>(this->host_.now_ms())));
+  };
+  return response;
 }
 
 Response Site::settings_view(const Settings &shown, const Notice &notice) {

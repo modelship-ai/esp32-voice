@@ -2,6 +2,7 @@
 
 #include <cstdio>
 
+#include <esp_heap_caps.h>
 #include <esp_random.h>
 #include <esp_timer.h>
 
@@ -69,6 +70,8 @@ bool AdminPage::check_password(const std::string &password) {
 bool AdminPage::save_settings(const ::realtime::Settings &settings) {
   if (!::admin::store_write("settings", ::admin::encode_settings(settings)))
     return false;
+  ESP_LOGI(TAG, "Settings saved; least internal memory free so far: %u KB",
+           static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
   LockGuard guard(this->lock_);
   this->saved_ = settings;
   this->has_saved_ = true;
@@ -91,5 +94,16 @@ std::string AdminPage::random_token() {
 }
 
 int64_t AdminPage::now_ms() { return esp_timer_get_time() / 1000; }
+
+::admin::Firmware AdminPage::firmware() {
+  char built[Application::BUILD_TIME_STR_SIZE];
+  App.get_build_time_string(built);
+#ifdef ESPHOME_PROJECT_VERSION
+  const char *version = ESPHOME_PROJECT_VERSION;
+#else
+  const char *version = "without a number";
+#endif
+  return {version, built};
+}
 
 }  // namespace esphome::admin_page

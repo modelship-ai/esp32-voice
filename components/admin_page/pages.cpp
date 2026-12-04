@@ -20,14 +20,29 @@ input,select,textarea{box-sizing:border-box;width:100%;font:inherit;padding:8px}
 input[type=checkbox]{width:auto;margin-right:8px}
 button{font:inherit;padding:10px 20px;margin:4px 0}
 small{display:block;opacity:.7;margin-top:4px}
+nav{display:flex;gap:16px;align-items:center;margin-bottom:16px}nav form{margin-left:auto}
+nav button{padding:6px 12px}
+.log{font:13px/1.4 ui-monospace,monospace;margin:0;padding:4px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.log time{opacity:.6;margin-right:8px}.l1{color:var(--bad)}.l2{color:#b57c00}
 .error,.done,.warn{border-left:4px solid;padding:8px 12px;overflow-wrap:anywhere}
 .error{border-color:var(--bad)}.done{border-color:var(--good)}.warn{border-color:#e6a100}
 )";
 
-std::string page(const std::string &body) {
+// Everything up to the page's own content.
+std::string head() {
   return std::string("<!doctype html><html lang=en><head><meta charset=utf-8>"
                      "<meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Voice PE</title><style>") +
-         STYLE + "</style></head><body><h1>Voice PE</h1>" + body + "</body></html>";
+         STYLE + "</style></head><body><h1>Voice PE</h1>";
+}
+
+const char END[] = "</body></html>";
+
+std::string page(const std::string &body) { return head() + body + END; }
+
+// The way between the pages of someone who is logged in.
+std::string nav() {
+  return "<nav><a href=/>Settings</a><a href=/logs>Logs</a><a href=/device>Device</a>"
+         "<form method=post action=/logout><button>Log out</button></form></nav>";
 }
 
 std::string line(const char *kind, const std::string &text) {
@@ -122,10 +137,38 @@ std::string login_page(const Notice &notice) {
 }
 
 std::string settings_page(const Settings &settings, bool key_set, const std::string &problem, const Notice &notice) {
-  return page(lines(notice) + (problem.empty() ? "" : line("warn", "The last question failed: " + problem)) +
+  return page(nav() + lines(notice) + (problem.empty() ? "" : line("warn", "The last question failed: " + problem)) +
               "<form method=post action=/save>" + server_fields(settings, key_set) + assistant_fields(settings) +
-              "<button>Save</button></form><form method=post action=/logout><button>Log out</button></form>" +
-              counter_script());
+              "<button>Save</button></form>" + counter_script());
+}
+
+std::string device_page(const Firmware &firmware, const Notice &notice) {
+  return page(nav() + lines(notice) + "<p>Firmware " + escape_html(firmware.version) + ", built " +
+              escape_html(firmware.built) + "</p><form method=post action=/password><fieldset><legend>Password</legend>" +
+              password_input("current", "Current password", "current-password") +
+              password_input("password", "New password", "new-password") +
+              password_input("repeat", "The same again", "new-password") +
+              hint(("At least " + std::to_string(PASSWORD_MIN) + " characters.").c_str()) +
+              "<button>Change password</button></fieldset></form>");
+}
+
+std::string logs_head() {
+  return head() + nav() + "<p><a href=/logs>Refresh</a>. Cleared when the device restarts.</p>";
+}
+
+std::string logs_line(const LogLine &line) {
+  char time[64];
+  std::snprintf(time, sizeof(time), "<time data-ms=%lu>+%.1f s</time>", static_cast<unsigned long>(line.ms),
+                line.ms / 1000.0);
+  return "<p class=\"log l" + std::to_string(line.level) + "\">" + time + escape_html(line.text) + "</p>";
+}
+
+std::string logs_tail(uint32_t now_ms) {
+  return "<p><a href=/logs>Refresh</a></p><script>const now=" + std::to_string(now_ms) +
+         ";for(const t of document.querySelectorAll('time'))"
+         "t.textContent=new Date(Date.now()-((now-t.dataset.ms)>>>0)).toLocaleTimeString();"
+         "scrollTo(0,document.body.scrollHeight)</script>" +
+         END;
 }
 
 }  // namespace admin

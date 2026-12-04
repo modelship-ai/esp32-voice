@@ -22,6 +22,10 @@ Leave out `--device` to update over Wi-Fi.
 device's own, so the browser warns once. The first visit chooses the password; after that the page changes the server,
 key, model and assistant settings, and the next question uses them.
 
+**Logs** shows the device's information, warnings and errors since it started (the newest 100 KB), including what was
+said and answered, never the key or password. **Device** changes the password and names the firmware version, which is
+`esphome.project.version` in `voice-pe.yaml`.
+
 The values in `voice-pe.yaml` are what a device starts with. Once the page has saved, the saved settings replace all
 of them, so editing the YAML changes nothing until the stored settings are erased. There is no factory reset yet: a
 forgotten password means erasing the device's storage over USB.
@@ -48,9 +52,9 @@ certificate of a public authority, so a self-signed one isn't accepted. An `api_
 | `components/realtime/realtime_voice.*` | The ESPHome component: states and timeouts |
 | `components/realtime/reply_player.*` | Plays a reply through an ESPHome speaker |
 | `components/realtime/marked_ring.*` | The audio buffers, which drop what belongs to an earlier turn |
-| `components/admin_page/site.*`, `pages.*`, `settings_form.*`, `login.*`, `form.*`, `settings_codec.*` | The settings page: what each request gets, its HTML, checks, login and storage format; plain C++ |
+| `components/admin_page/site.*`, `pages.*`, `settings_form.*`, `login.*`, `form.*`, `settings_codec.*`, `log_buffer.*`, `log_text.*` | The settings page: what each request gets, its HTML, checks, login, storage format and the kept log; plain C++ |
 | `components/admin_page/web_server.*`, `store.*`, `password.*`, `certificate.*` | HTTPS and the port 80 redirect, flash storage, password hash and certificate; ESP-IDF |
-| `components/admin_page/admin_page.*` | The ESPHome component that ties the page to the voice |
+| `components/admin_page/admin_page.*`, `log_keeper.*` | The ESPHome components that tie the page to the voice and keep the log |
 | `server/assistant.yaml` | A modelship config with the pipeline the device uses |
 | `test/run.sh` | Tone test of the converter; checks the parsing, address and session settings against a modelship checkout, and the settings page's behaviour |
 | `test/fake_device.py` | Does what the device does against a running modelship |

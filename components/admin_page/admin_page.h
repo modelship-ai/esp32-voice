@@ -11,6 +11,7 @@
 #include "esphome/core/helpers.h"
 
 #include "certificate.h"
+#include "log_keeper.h"
 #include "site.h"
 
 namespace esphome::admin_page {
@@ -18,6 +19,7 @@ namespace esphome::admin_page {
 class AdminPage : public Component, public ::admin::SiteHost {
  public:
   void set_voice(realtime_voice::RealtimeVoice *voice) { this->voice_ = voice; }
+  void set_log_keeper(LogKeeper *logs) { this->logs_ = logs; }
   void setup() override;
   void loop() override;
   void dump_config() override;
@@ -31,9 +33,13 @@ class AdminPage : public Component, public ::admin::SiteHost {
   std::string last_problem() override;
   std::string random_token() override;
   int64_t now_ms() override;
+  ::admin::Firmware firmware() override;
+  uint32_t next_log_line() override { return this->logs_->next_line(); }
+  bool read_log(::admin::LogCursor &cursor, ::admin::LogLine &out) override { return this->logs_->read(cursor, out); }
 
  protected:
   realtime_voice::RealtimeVoice *voice_{nullptr};
+  LogKeeper *logs_{nullptr};
   std::unique_ptr<::admin::Site> site_;
   ::admin::Certificate certificate_;
   std::string password_;  // the stored record, empty before the first visit; the web server's after setup()

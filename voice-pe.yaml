@@ -8,6 +8,9 @@ esphome:
   name: voice-pe
   name_add_mac_suffix: true  # each device its own https://voice-pe-xxxxxx.local
   friendly_name: Voice PE
+  project:
+    name: modelship.voice-pe
+    version: 0.1.0  # shown on the settings page
   min_version: 2026.9.0
   on_boot:
     priority: -100

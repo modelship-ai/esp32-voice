@@ -4,9 +4,11 @@
 // device is reached through SiteHost. Requests are handled one at a time.
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include "esphome/components/realtime/settings.h"
+#include "log_buffer.h"
 #include "login.h"
 #include "pages.h"
 
@@ -26,6 +28,10 @@ class SiteHost {
   // A secret nobody can guess.
   virtual std::string random_token() = 0;
   virtual int64_t now_ms() = 0;
+  virtual Firmware firmware() = 0;
+  // The kept log: the number the next line will have, and the line at cursor (as LogBuffer::read).
+  virtual uint32_t next_log_line() = 0;
+  virtual bool read_log(LogCursor &cursor, LogLine &out) = 0;
 };
 
 struct Request {
@@ -38,11 +44,15 @@ struct Request {
   std::string host;     // the Host header
 };
 
+// Sends a piece of a page. False when the browser is gone.
+using Write = std::function<bool(const std::string &)>;
+
 struct Response {
   int status{200};
   std::string body;        // HTML
   std::string location;    // for a redirect
   std::string set_cookie;  // the whole header
+  std::function<void(const Write &)> stream;  // writes a page too big to be body
 };
 
 class Site {
@@ -57,6 +67,8 @@ class Site {
   Response log_in(const Request &request);
   Response log_out();
   Response save(const Request &request);
+  Response change_password(const Request &request);
+  Response logs();
   Response start_session();
   Response settings_view(const ::realtime::Settings &shown, const Notice &notice);
   bool logged_in(const Request &request);

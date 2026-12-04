@@ -4,6 +4,7 @@
 #include <string>
 
 #include "form.h"
+#include "log_text.h"
 #include "settings_codec.h"
 #include "site.h"
 
@@ -38,6 +39,14 @@ struct Device : admin::SiteHost {
   std::string last_problem() override { return problem; }
   std::string random_token() override { return "token" + std::to_string(++tokens); }
   int64_t now_ms() override { return now; }
+  admin::Firmware firmware() override { return {"9.8.7", "some day"}; }
+  char room[2000];
+  admin::LogBuffer log;
+  Device() { log.use(room, sizeof(room)); }
+  void say(uint8_t level, const std::string &text) { log.add(++said * 1000, level, text.data(), text.size()); }
+  uint32_t said = 0;
+  uint32_t next_log_line() override { return log.next_line(); }
+  bool read_log(admin::LogCursor &cursor, admin::LogLine &out) override { return log.read(cursor, out); }
 };
 
 static std::string encoded(const std::string &value) {
@@ -65,6 +74,22 @@ static Request post(const char *path, const std::string &body, const std::string
   request.body = body;
   request.origin = "https://voice-pe.local";
   return request;
+}
+
+// All of a streamed page, and how many pieces it came in.
+static std::string streamed(const Response &response, int *pieces = nullptr) {
+  std::string all;
+  int count = 0;
+  if (response.stream) {
+    response.stream([&](const std::string &piece) {
+      all += piece;
+      count++;
+      return true;
+    });
+  }
+  if (pieces != nullptr)
+    *pieces = count;
+  return all;
 }
 
 // The settings form as a browser sends it.
@@ -153,8 +178,68 @@ int main() {
   device.problem = "server error: <bad> voice";
   check(has(site.handle(get("token2")).body, "server error: &lt;bad&gt; voice"), "the last problem is shown");
 
-  response = site.handle(post("/logout", "", "token2"));
-  check(has(response.set_cookie, "Max-Age=0") && has(site.handle(get("token2")).body, "action=/login"), "log out");
+  // the logs and device pages are for who is logged in
+  Request logs = get("token2"), page = get("token2"), stranger = get();
+  logs.path = "/logs";
+  page.path = "/device";
+  stranger.path = "/logs";
+  check(site.handle(stranger).location == "/" && !site.handle(stranger).stream, "no logs without a login");
+  stranger.path = "/device";
+  check(site.handle(stranger).location == "/", "nor the device page");
+  device.say(3, "realtime: You said: <b>hi</b>");
+  device.say(1, "realtime: it broke");
+  std::string text = streamed(site.handle(logs));
+  check(has(text, "You said: &lt;b&gt;hi&lt;/b&gt;") && has(text, "class=\"log l1\"><time data-ms=2000>"),
+        "the log is shown, escaped, with its level and time");
+  check(text.find("You said") < text.find("it broke"), "oldest first");
+  for (int i = 0; i < 100; i++)
+    device.say(3, "line number " + std::to_string(i) + " " + std::string(80, 'x'));
+  int pieces = 0;
+  text = streamed(site.handle(logs), &pieces);
+  check(!has(text, "it broke") && has(text, "line number 99 ") && !has(text, "line number 50 "),
+        "a full log drops its oldest lines");
+  check(has(text, "</html>"), "and the page is whole");
+  check(has(site.handle(page).body, "Firmware 9.8.7, built some day"), "the firmware is named");
+
+  // changing the password
+  const auto change = [&](const char *current, const char *next, const char *session = "token2") {
+    return site.handle(post("/password", std::string("current=") + current + "&password=" + next + "&repeat=" + next,
+                            session));
+  };
+  check(change("long+enough", "another+one", "").status == 403, "not without a login");
+  check(change("wrong", "another+one").status == 403 && device.password == "long enough", "not with a wrong one");
+  check(change("long+enough", "another+one").status == 429, "and guessing has to wait");
+  device.now += 60000;
+  check(change("long+enough", "short").status == 400, "the new one has the same rules");
+  response = change("long+enough", "another+one");
+  check(response.location == "/device?changed" && device.password == "another one", "the password changes");
+  check(has(response.set_cookie, "session=token3;") && has(site.handle(get("token2")).body, "action=/login") &&
+            has(site.handle(get("token3")).body, "action=/save"),
+        "and the old session ends");
+
+  // a log message as ESPHome writes it
+  const std::string raw = "\033[0;32m[I][admin:058][httpd]: Done]: really\033[0m";
+  check(admin::log_text("admin", raw.data(), raw.size()) == "admin: Done]: really", "colours and prefix go");
+
+  // lines that wrap around the end of the memory read back whole
+  char tiny[100];
+  admin::LogBuffer ring;
+  ring.use(tiny, sizeof(tiny));
+  admin::LogCursor cursor;
+  admin::LogLine line;
+  check(!ring.read(cursor, line), "an empty log");
+  for (int i = 0; i < 50; i++) {
+    const std::string said(i % 30, static_cast<char>('a' + i % 26));
+    ring.add(i, 3, said.data(), said.size());
+    admin::LogCursor newest;
+    std::string last;
+    while (ring.read(newest, line))
+      last = line.text;
+    check(last == said && line.ms == static_cast<uint32_t>(i), "ring");
+  }
+
+  response = site.handle(post("/logout", "", "token3"));
+  check(has(response.set_cookie, "Max-Age=0") && has(site.handle(get("token3")).body, "action=/login"), "log out");
 
   // what is stored comes back as it was
   Settings full = built_in, back;

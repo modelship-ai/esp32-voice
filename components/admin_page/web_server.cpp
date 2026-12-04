@@ -84,7 +84,14 @@ static esp_err_t serve(httpd_req_t *req) {
     httpd_resp_set_hdr(req, "Location", response.location.c_str());
   if (!response.set_cookie.empty())
     httpd_resp_set_hdr(req, "Set-Cookie", response.set_cookie.c_str());
-  return httpd_resp_send(req, response.body.data(), response.body.size());
+  if (!response.stream)
+    return httpd_resp_send(req, response.body.data(), response.body.size());
+  esp_err_t err = ESP_OK;
+  response.stream([&](const std::string &piece) {
+    err = httpd_resp_send_chunk(req, piece.data(), piece.size());
+    return err == ESP_OK;
+  });
+  return err == ESP_OK ? httpd_resp_send_chunk(req, nullptr, 0) : err;
 }
 
 // The address the request came in on, for a browser that named none that can be used.
