@@ -13,6 +13,7 @@
 #include "log_buffer.h"
 #include "login.h"
 #include "networks.h"
+#include "wake.h"
 
 namespace admin {
 
@@ -25,6 +26,8 @@ class SiteHost : public virtual WifiHost, public virtual DeviceHost {
   virtual bool check_password(const std::string &password) = 0;
   // Stores the settings and hands them to the voice. False when it could not.
   virtual bool save_settings(const ::realtime::Settings &settings) = 0;
+  // Stores the wake word's settings and has the device use them. False when it could not.
+  virtual bool save_wake(const WakeSettings &wake) = 0;
   // Why the last turn failed, or an empty string.
   virtual std::string last_problem() = 0;
   // A secret nobody can guess.
@@ -40,8 +43,9 @@ class SiteHost : public virtual WifiHost, public virtual DeviceHost {
 
 class Site : public Handler {
  public:
-  // settings: the ones in use.
-  Site(SiteHost &host, const ::realtime::Settings &settings) : host_(host), settings_(settings) {}
+  // settings, wake: the ones in use.
+  Site(SiteHost &host, const ::realtime::Settings &settings, const WakeSettings &wake = {})
+      : host_(host), settings_(settings), wake_(wake) {}
   Response handle(const Request &request) override;
 
  protected:
@@ -58,11 +62,12 @@ class Site : public Handler {
   Response device_view(const Notice &notice, int status = 200);
   Response change_wifi(const Request &request);
   Response start_session();
-  Response settings_view(const ::realtime::Settings &shown, const Notice &notice);
+  Response settings_view(const ::realtime::Settings &shown, const WakeSettings &wake, const Notice &notice);
   bool logged_in(const Request &request);
 
   SiteHost &host_;
   ::realtime::Settings settings_;
+  WakeSettings wake_;
   Login login_;
 };
 

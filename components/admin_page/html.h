@@ -4,6 +4,7 @@
 
 #include <string>
 
+#include "choice.h"
 #include "device_info.h"
 #include "page_writer.h"
 
@@ -38,6 +39,10 @@ void input(PageWriter &out, const char *name, const char *label, const std::stri
 // A field for a password, empty always; id when it must differ from the name.
 void password_input(PageWriter &out, const char *name, const char *label, const char *attributes,
                     const char *id = nullptr);
+
+// A labelled list to pick one of choices from, named and identified name.
+void select_input(PageWriter &out, const char *name, const char *label, const Choice *choices, size_t count,
+                  const std::string &chosen);
 
 // For a field that holds a name or an address.
 static constexpr const char *NAME_FIELD = "class=m spellcheck=false autocapitalize=off";

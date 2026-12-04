@@ -1,6 +1,7 @@
 #include "settings_page.h"
 
 #include <cstdio>
+#include <iterator>
 
 #include "settings_form.h"
 #include "styles.h"
@@ -10,6 +11,9 @@ namespace admin {
 using ::realtime::Settings;
 
 namespace {
+
+static constexpr Choice EFFORTS[] = {{"", "server's default"}, {"minimal", "minimal"}, {"low", "low"},
+                                     {"medium", "medium"},     {"high", "high"},       {"xhigh", "xhigh"}};
 
 void server_fields(PageWriter &out, const Settings &settings, bool key_set) {
   out.raw("<fieldset><legend>Server</legend>");
@@ -38,14 +42,12 @@ void assistant_fields(PageWriter &out, const Settings &settings) {
   out.raw("</fieldset>");
 }
 
-void effort_select(PageWriter &out, const std::string &chosen) {
-  out.raw("<label for=reasoning_effort>Reasoning effort</label><select id=reasoning_effort name=reasoning_effort>");
-  for (const char *effort : {"", "minimal", "low", "medium", "high", "xhigh"}) {
-    out.raw("<option value=\"").raw(effort).raw(chosen == effort ? "\" selected>" : "\">");
-    out.raw(effort[0] == '\0' ? "server's default" : effort).raw("</option>");
-  }
-  out.raw("</select>");
-  hint(out, "Only some models take this.");
+void wake_fields(PageWriter &out, const WakeSettings &wake) {
+  out.raw("<fieldset><legend>Wake word</legend>");
+  select_input(out, "wake_word", "Say", WAKE_WORDS, std::size(WAKE_WORDS), wake.word);
+  select_input(out, "wake_sensitivity", "Sensitivity", SENSITIVITIES, std::size(SENSITIVITIES), wake.sensitivity);
+  hint(out, "More sensitive misses you less, and wakes by mistake more.");
+  out.raw("</fieldset>");
 }
 
 void advanced_fields(PageWriter &out, const Settings &settings) {
@@ -59,14 +61,15 @@ void advanced_fields(PageWriter &out, const Settings &settings) {
   input(out, "language", "Language", settings.language, NAME_FIELD, "Of what you say, such as en.");
   input(out, "speed", "Speaking speed", speed, "class=m inputmode=decimal", "0.25 to 1.5");
   input(out, "max_output_tokens", "Longest answer, in tokens", tokens, "class=m inputmode=numeric", "1 to 4096");
-  effort_select(out, settings.reasoning_effort);
+  select_input(out, "reasoning_effort", "Reasoning effort", EFFORTS, std::size(EFFORTS), settings.reasoning_effort);
+  hint(out, "Only some models take this.");
   out.raw("</details>");
 }
 
 }  // namespace
 
-void settings_page(PageWriter &out, const DeviceInfo &info, const Settings &settings, bool key_set,
-                   const std::string &problem, const Notice &notice) {
+void settings_page(PageWriter &out, const DeviceInfo &info, const Settings &settings, const WakeSettings &wake,
+                   bool key_set, const std::string &problem, const Notice &notice) {
   begin_page(out, "Settings", styles::SETTINGS);
   page_header(out, info, Section::SETTINGS);
   notices(out, notice);
@@ -74,6 +77,7 @@ void settings_page(PageWriter &out, const DeviceInfo &info, const Settings &sett
   out.raw("<form method=post action=/save>");
   server_fields(out, settings, key_set);
   assistant_fields(out, settings);
+  wake_fields(out, wake);
   advanced_fields(out, settings);
   out.raw("<div class=act><button>Save</button></div></form>");
   end_page(out, info);

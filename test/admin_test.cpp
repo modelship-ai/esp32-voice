@@ -51,6 +51,11 @@ struct Device : admin::SiteHost, admin::HotspotHost {
     saves++;
     return true;
   }
+  admin::WakeSettings wake;
+  bool save_wake(const admin::WakeSettings &value) override {
+    wake = value;
+    return true;
+  }
   std::string last_problem() override { return problem; }
   std::string random_token() override { return "token" + std::to_string(++tokens); }
   int64_t now_ms() override { return now; }
@@ -193,6 +198,28 @@ int main() {
   check(device.saves == 3, "and nothing is saved");
   check(site.handle(post("/save", form("ws://x", "", std::string(3999, 'a')), "token2")).status == 303,
         "the longest prompt fits");
+
+  // the wake word
+  check(has(text_of(site.handle(get("token2"))), "<option value=\"okay_nabu\" selected>Okay Nabu") &&
+            has(text_of(site.handle(get("token2"))), "<option value=\"slight\" selected>"),
+        "a device starts with Okay Nabu, slightly sensitive");
+  const int saves = device.saves;
+  check(site.handle(post("/save", form("ws://x", "", "", "&wake_word=alexa&wake_sensitivity=very"), "token2")).status == 303 &&
+            device.wake.word == "alexa" && device.wake.sensitivity == "very",
+        "another word is saved");
+  check(has(text_of(site.handle(get("token2"))), "<option value=\"alexa\" selected>Alexa"), "and shown");
+  site.handle(post("/save", form("ws://x", "", ""), "token2"));
+  check(device.wake.word == "alexa", "a form without it keeps it");
+  check(site.handle(post("/save", form("ws://x", "", "", "&wake_word=computer"), "token2")).status == 400 &&
+            device.saves == saves + 2 && device.wake.word == "alexa",
+        "an unknown word is refused, and nothing is saved");
+  admin::WakeSettings read_back;
+  check(admin::decode_wake(admin::encode_wake(device.wake), read_back) && read_back.word == "alexa" &&
+            read_back.sensitivity == "very",
+        "the stored wake word reads back");
+  check(!admin::decode_wake("computer\nvery", read_back) && !admin::decode_wake("alexa", read_back) &&
+            read_back.word == "alexa",
+        "broken bytes don't");
 
   device.problem = "server error: <bad> voice";
   check(has(text_of(site.handle(get("token2"))), "server error: &lt;bad&gt; voice"), "the last problem is shown");

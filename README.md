@@ -3,18 +3,22 @@
 Firmware that connects a Home Assistant Voice PE straight to a [modelship](https://github.com/modelship-ai/modelship)
 `/v1/realtime` pipeline.
 
-**State: trial.** One question per "Okay Nabu" (or centre button): it plays the reply and logs what the server heard
+**State: trial.** One question per wake word ("Okay Nabu" at first) or centre button: it plays the reply and logs what the server heard
 and answered. The button also stops a reply, and the dial sets the volume. It does not listen while it speaks, so
 you can't talk over it.
 
 ## Build and flash
 
+There is one build, with no network, key or password in it. It is flashed over USB: there is no over-the-air update,
+and nothing is logged over the cable.
+
 ```bash
-cp secrets.example.yaml secrets.yaml   # then fill it in
-uvx --python 3.12 --from esphome==2026.11.0b4 esphome run voice-pe.yaml --device /dev/ttyACM0
+uvx --python 3.12 --from esphome==2026.11.0b4 esphome compile voice-pe.yaml
+uvx --from esptool esptool --port /dev/ttyACM0 erase-flash   # also clears an earlier firmware and its settings
+uvx --from esptool esptool --port /dev/ttyACM0 write-flash 0 .esphome/build/voice-pe/build/firmware.factory.bin
 ```
 
-Leave out `--device` to update over Wi-Fi.
+[docs/owner-guide.md](docs/owner-guide.md) is the page that goes with a flashed device.
 
 ## Setting up
 
@@ -31,18 +35,20 @@ Ring during setup: dim orange pulsing is waiting for setup, white pulsing is wai
 
 ## Settings page
 
-`https://voice-pe-xxxxxx.local` (the log gives the name; the device's IP address works too). The certificate is the
+`https://voice-pe-xxxxxx.local` (the name of its setup hotspot; the device's IP address works too). The certificate is the
 device's own, so the browser warns once. The first visit chooses the password; after that the page changes the server,
 key, model and assistant settings, and the next question uses them.
+
+The wake word is Okay Nabu, Hey Jarvis, Hey Mycroft or Alexa, one at a time, at one of three sensitivities
+(`components/admin_page/wake.h`; the probability each one needs is in `voice-pe.yaml`'s `on_wake_settings`).
 
 **Wi-Fi** changes the network; the device restarts to join it. **Logs** shows the device's information, warnings and errors since it started (the newest 100 KB), including what was
 said and answered, never the key or password. Each line's time counts from the device's start, as it has no clock. The pages use no
 scripts; their styles and logo are in `components/admin_page/styles.h`. **Device** changes the password and names the firmware version, which is
 `esphome.project.version` in `voice-pe.yaml`.
 
-The values in `voice-pe.yaml` are what a device starts with. Once the page has saved, the saved settings replace all
-of them, so editing the YAML changes nothing until a factory reset. A forgotten password needs one too. A network
-saved on the device is also dropped when a build with `wifi.ssid` set is flashed with a changed configuration.
+The values in `voice-pe.yaml` are what a device starts with: OpenAI's server and `gpt-realtime-mini`, with no key.
+Once the page has saved, the saved settings replace all of them. A forgotten password needs a factory reset.
 
 ## Server
 
@@ -66,7 +72,7 @@ certificate of a public authority, so a self-signed one isn't accepted. An `api_
 | `components/realtime/realtime_voice.*` | The ESPHome component: states and timeouts |
 | `components/realtime/reply_player.*` | Plays a reply through an ESPHome speaker |
 | `components/realtime/marked_ring.*` | The audio buffers, which drop what belongs to an earlier turn |
-| `components/admin_page/site.*`, `*_page.*`, `*_pages.*`, `html.*`, `page_writer.*`, `styles.h`, `settings_form.*`, `login.*`, `form.*`, `settings_codec.*`, `log_buffer.*`, `log_text.*` | The settings page: what each request gets, one file per screen, sent in pieces; checks, login, storage format and the kept log; plain C++ |
+| `components/admin_page/site.*`, `*_page.*`, `*_pages.*`, `html.*`, `page_writer.*`, `styles.h`, `settings_form.*`, `wake.*`, `choice.h`, `login.*`, `form.*`, `settings_codec.*`, `log_buffer.*`, `log_text.*` | The settings page: what each request gets, one file per screen, sent in pieces; checks, login, storage format and the kept log; plain C++ |
 | `components/admin_page/hotspot_site.*`, `wifi_pages.*`, `networks.*`, `pending_wifi.h`, `hold_button.h` | Setup: the hotspot's page, the network forms, the confirmation and the button's two meanings; plain C++ |
 | `components/admin_page/wifi_link.*`, `setup_panel.*`, `dns_server.*` | The pages' way to ESPHome's Wi-Fi, the button and ring during setup, and the hotspot's name server |
 | `components/admin_page/web_server.*`, `store.*`, `password.*`, `certificate.*` | HTTPS and the port 80 redirect, flash storage, password hash and certificate; ESP-IDF |
@@ -75,4 +81,4 @@ certificate of a public authority, so a self-signed one isn't accepted. An `api_
 | `test/run.sh` | Tone test of the converter; checks the parsing, address and session settings against a modelship checkout, and the settings page's behaviour |
 | `test/fake_device.py` | Does what the device does against a running modelship |
 
-Ring: blue listening, yellow thinking, green speaking, red an error (see `esphome logs`).
+Ring: blue listening, yellow thinking, green speaking, red an error (the Settings page says which).

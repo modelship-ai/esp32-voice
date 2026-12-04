@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "esphome/components/realtime/realtime_voice.h"
+#include "esphome/core/automation.h"
 #include "esphome/core/component.h"
 #include "esphome/core/helpers.h"
 
@@ -25,6 +26,8 @@ class AdminPage : public Component, public ::admin::SiteHost, public ::admin::Ho
   void set_voice(realtime_voice::RealtimeVoice *voice) { this->voice_ = voice; }
   void set_log_keeper(LogKeeper *logs) { this->logs_ = logs; }
   void set_wifi_link(WifiLink *wifi) { this->wifi_ = wifi; }
+  // Runs on the main loop with the wake word and sensitivity to use, at start and after each save.
+  Trigger<std::string, std::string> *get_wake_trigger() { return &this->wake_trigger_; }
   void setup() override;
   void loop() override;
   void dump_config() override;
@@ -35,6 +38,7 @@ class AdminPage : public Component, public ::admin::SiteHost, public ::admin::Ho
   bool set_password(const std::string &password) override;
   bool check_password(const std::string &password) override;
   bool save_settings(const ::realtime::Settings &settings) override;
+  bool save_wake(const ::admin::WakeSettings &wake) override;
   std::string last_problem() override;
   std::string random_token() override;
   int64_t now_ms() override;
@@ -51,9 +55,12 @@ class AdminPage : public Component, public ::admin::SiteHost, public ::admin::Ho
   ::admin::DeviceInfo info() override;
 
  protected:
+  void apply_wake_();
+
   realtime_voice::RealtimeVoice *voice_{nullptr};
   LogKeeper *logs_{nullptr};
   WifiLink *wifi_{nullptr};
+  Trigger<std::string, std::string> wake_trigger_;
   std::unique_ptr<::admin::Site> site_;
   std::unique_ptr<::admin::HotspotSite> hotspot_site_;
   std::atomic<bool> hotspot_up_{false};  // for the name server's task
@@ -63,6 +70,8 @@ class AdminPage : public Component, public ::admin::SiteHost, public ::admin::Ho
   Mutex lock_;  // guards what follows
   ::realtime::Settings saved_;
   bool has_saved_{false};  // the voice has not taken saved_ yet
+  ::admin::WakeSettings wake_;
+  bool has_wake_{true};  // the wake word's models have not been given wake_ yet
   std::string problem_;
 };
 

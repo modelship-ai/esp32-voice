@@ -17,6 +17,7 @@ CONF_PANEL_ID = "panel_id"
 CONF_BUTTON = "button"
 CONF_ON_SHORT_PRESS = "on_short_press"
 CONF_ON_RING = "on_ring"
+CONF_ON_WAKE_SETTINGS = "on_wake_settings"
 
 DEPENDENCIES = ["binary_sensor", "logger", "realtime", "wifi"]
 
@@ -36,6 +37,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Required(CONF_BUTTON): cv.use_id(binary_sensor.BinarySensor),
         cv.Optional(CONF_ON_SHORT_PRESS): automation.validate_automation(single=True),
         cv.Optional(CONF_ON_RING): automation.validate_automation(single=True),
+        cv.Optional(CONF_ON_WAKE_SETTINGS): automation.validate_automation(single=True),
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -80,3 +82,6 @@ async def to_code(config):
     cg.add(var.set_voice(await cg.get_variable(config[CONF_VOICE_ID])))
     cg.add(var.set_log_keeper(logs))
     cg.add(var.set_wifi_link(wifi))
+    if CONF_ON_WAKE_SETTINGS in config:
+        arguments = [(cg.std_string, "word"), (cg.std_string, "sensitivity")]
+        await automation.build_automation(var.get_wake_trigger(), arguments, config[CONF_ON_WAKE_SETTINGS])

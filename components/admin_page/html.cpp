@@ -80,6 +80,17 @@ void input(PageWriter &out, const char *name, const char *label, const std::stri
   hint(out, help);
 }
 
+void select_input(PageWriter &out, const char *name, const char *label, const Choice *choices, size_t count,
+                  const std::string &chosen) {
+  out.raw("<label for=").raw(name).raw(">").raw(label).raw("</label><select id=").raw(name).raw(" name=").raw(name);
+  out.raw(">");
+  for (size_t i = 0; i < count; i++) {
+    out.raw("<option value=\"").raw(choices[i].value).raw(chosen == choices[i].value ? "\" selected>" : "\">");
+    out.raw(choices[i].label).raw("</option>");
+  }
+  out.raw("</select>");
+}
+
 void password_input(PageWriter &out, const char *name, const char *label, const char *attributes, const char *id) {
   const char *known_as = id != nullptr ? id : name;
   out.raw("<label for=").raw(known_as).raw(">").raw(label).raw("</label><input id=").raw(known_as).raw(" name=").raw(name);

@@ -36,8 +36,10 @@ void AdminPage::setup() {
     else
       ESP_LOGE(TAG, "The stored settings can't be read; using the built-in ones");
   }
+  if (::admin::store_read("wake", stored) && !::admin::decode_wake(stored, this->wake_))
+    ESP_LOGE(TAG, "The stored wake word can't be read; using the built-in one");
   ::admin::store_read("password", this->password_);
-  this->site_ = std::make_unique<::admin::Site>(*this, settings);
+  this->site_ = std::make_unique<::admin::Site>(*this, settings, this->wake_);
   this->hotspot_site_ = std::make_unique<::admin::HotspotSite>(*this, HOTSPOT_ADDRESS);
   if (!::admin::device_certificate(this->certificate_) ||
       !::admin::start_web_servers(*this->site_, *this->hotspot_site_, HOTSPOT_ADDRESS, this->certificate_) ||
@@ -47,6 +49,7 @@ void AdminPage::setup() {
 
 void AdminPage::loop() {
   this->hotspot_up_ = this->wifi_->hotspot();
+  this->apply_wake_();
   LockGuard guard(this->lock_);
   if (this->has_saved_) {
     this->voice_->configure(this->saved_);
@@ -55,6 +58,19 @@ void AdminPage::loop() {
   }
   if (this->problem_ != this->voice_->last_problem())
     this->problem_ = this->voice_->last_problem();
+}
+
+void AdminPage::apply_wake_() {
+  ::admin::WakeSettings wake;
+  {
+    LockGuard guard(this->lock_);
+    if (!this->has_wake_)
+      return;
+    wake = this->wake_;
+    this->has_wake_ = false;
+  }
+  this->wake_trigger_.trigger(wake.word, wake.sensitivity);
+  ESP_LOGI(TAG, "Wake word %s, sensitivity %s", wake.word.c_str(), wake.sensitivity.c_str());
 }
 
 void AdminPage::dump_config() {
@@ -86,6 +102,15 @@ bool AdminPage::save_settings(const ::realtime::Settings &settings) {
   LockGuard guard(this->lock_);
   this->saved_ = settings;
   this->has_saved_ = true;
+  return true;
+}
+
+bool AdminPage::save_wake(const ::admin::WakeSettings &wake) {
+  if (!::admin::store_write("wake", ::admin::encode_wake(wake)))
+    return false;
+  LockGuard guard(this->lock_);
+  this->wake_ = wake;
+  this->has_wake_ = true;
   return true;
 }
 
