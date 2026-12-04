@@ -6,8 +6,6 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
-#include "session_message.h"
-
 namespace esphome::realtime_voice {
 
 static const char *const TAG = "realtime";
@@ -21,8 +19,7 @@ static constexpr uint32_t STALL_MS = 10000;      // speaking, and no audio moved
 static constexpr uint32_t PROGRESS_MS = 5000;    // how often a long reply is reported
 
 void RealtimeVoice::setup() {
-  this->url_ = ::realtime::connect_url(this->settings_);
-  this->session_update_ = ::realtime::session_update(this->settings_, ::realtime::REPLY_RATE);
+  this->target_ = ::realtime::make_target(this->settings_, ::realtime::REPLY_RATE);
   if (!this->client_.setup(this->mic_->get_audio_stream_info().get_sample_rate())) {
     ESP_LOGE(TAG, "Not enough memory for the audio buffers");
     this->mark_failed();
@@ -35,8 +32,8 @@ void RealtimeVoice::setup() {
 }
 
 void RealtimeVoice::dump_config() {
-  ESP_LOGCONFIG(TAG, "Realtime voice: %s, microphone at %" PRIu32 " Hz", this->url_.c_str(),
-                this->mic_->get_audio_stream_info().get_sample_rate());
+  ESP_LOGCONFIG(TAG, "Realtime voice: %s, API key %s, microphone at %" PRIu32 " Hz", this->target_.url.c_str(),
+                this->target_.headers.empty() ? "none" : "set", this->mic_->get_audio_stream_info().get_sample_rate());
 }
 
 void RealtimeVoice::start() {
@@ -55,7 +52,7 @@ void RealtimeVoice::start() {
   this->cut_short_ = false;
   this->unheard_ = false;
   this->player_.reset();
-  this->client_.connect(this->url_.c_str(), this->session_update_.c_str());
+  this->client_.connect(this->target_);
   this->set_state(State::CONNECTING, CONNECT_MS);
   this->mic_->start();
 }

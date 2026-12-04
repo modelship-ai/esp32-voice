@@ -17,6 +17,7 @@
 
 #include "marked_ring.h"
 #include "rate_converter.h"
+#include "session_message.h"
 
 namespace realtime {
 
@@ -52,9 +53,9 @@ class Client {
  public:
   // Allocates the buffers and starts the task. mic_rate is the rate of the audio pushed. False when memory runs out.
   bool setup(uint32_t mic_rate);
-  // Asks for a new connection to url, which opens with session_update; both must stay valid while it lasts. Audio
-  // pushed from now on is sent once it is up.
-  void connect(const char *url, const char *session_update);
+  // Asks for a new connection to target, which must stay as it is while the connection lasts. Audio pushed from now
+  // on is sent once it is up. A wss:// server needs a certificate of a public authority.
+  void connect(const Target &target);
   // Asks for the connection to be closed. Nothing more is polled from it.
   void close();
   // Queues microphone audio. Never blocks; audio that doesn't fit is dropped and counted.
@@ -95,8 +96,7 @@ class Client {
   uint32_t turns_{0};                      // the owner's count
   std::atomic<uint32_t> wanted_{0};        // 0 for no connection
   std::atomic<uint32_t> current_{0};       // the turn ws_ belongs to
-  std::atomic<const char *> url_{nullptr};
-  std::atomic<const char *> session_update_{nullptr};
+  std::atomic<const Target *> target_{nullptr};
   std::atomic<uint32_t> mic_starts_at_{0};    // mic_'s mark when the wanted turn began
   std::atomic<uint32_t> reply_starts_at_{0};  // reply_'s mark when current_'s connection opened
 

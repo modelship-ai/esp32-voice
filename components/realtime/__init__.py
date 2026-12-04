@@ -7,14 +7,24 @@ import esphome.config_validation as cv
 from esphome.const import CONF_ID, CONF_MICROPHONE, CONF_MODEL, CONF_ON_STATE, CONF_SPEAKER
 
 CONF_SERVER = "server"
+CONF_API_KEY = "api_key"
 CONF_INSTRUCTIONS = "instructions"
 CONF_VOICE = "voice"
+CONF_TRANSCRIPTION_MODEL = "transcription_model"
 CONF_LANGUAGE = "language"
 CONF_SPEED = "speed"
 CONF_MAX_OUTPUT_TOKENS = "max_output_tokens"
 CONF_REASONING_EFFORT = "reasoning_effort"
 # the settings that are only sent when given
-OPTIONAL_SETTINGS = (CONF_INSTRUCTIONS, CONF_VOICE, CONF_LANGUAGE, CONF_SPEED, CONF_MAX_OUTPUT_TOKENS, CONF_REASONING_EFFORT)
+OPTIONAL_SETTINGS = (
+    CONF_INSTRUCTIONS,
+    CONF_VOICE,
+    CONF_TRANSCRIPTION_MODEL,
+    CONF_LANGUAGE,
+    CONF_SPEED,
+    CONF_MAX_OUTPUT_TOKENS,
+    CONF_REASONING_EFFORT,
+)
 
 DEPENDENCIES = ["network", "microphone", "speaker"]
 
@@ -30,15 +40,41 @@ def _websocket_address(value):
     return value
 
 
+def _api_key(value):
+    value = cv.string_strict(value)
+    if not 0 < len(value) <= 512 or any(not "!" <= char <= "~" for char in value):
+        raise cv.Invalid("An API key is up to 512 printable characters without spaces")
+    return value
+
+
+# what TLS, the API key and long keys need of ESP-IDF
+SDKCONFIG = {
+    # TLS's buffers go to PSRAM: internal memory is short while a reply plays
+    "CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC": True,
+    "CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC": False,
+    # every public certificate authority, so that any such server is trusted
+    "CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL": True,
+    "CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN": False,
+    # for the client to silence the library that would print the key
+    "CONFIG_LOG_DYNAMIC_LEVEL_CONTROL": True,
+    "CONFIG_LOG_TAG_LEVEL_IMPL_NONE": False,
+    "CONFIG_LOG_TAG_LEVEL_IMPL_CACHE_AND_LINKED_LIST": True,
+    # the opening request, which a long key must fit
+    "CONFIG_WS_BUFFER_SIZE": 2048,
+}
+
+
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(RealtimeVoice),
         # the API's base address, such as ws://host:8000/modelship/v1
         cv.Required(CONF_SERVER): _websocket_address,
         cv.Required(CONF_MODEL): cv.string_strict,
+        cv.Optional(CONF_API_KEY): _api_key,
         # the system prompt; the limit is what the device's settings storage takes
         cv.Optional(CONF_INSTRUCTIONS): cv.All(cv.string, cv.Length(max=3999)),
         cv.Optional(CONF_VOICE): cv.string_strict,
+        cv.Optional(CONF_TRANSCRIPTION_MODEL): cv.string_strict,
         cv.Optional(CONF_LANGUAGE): cv.string_strict,
         cv.Optional(CONF_SPEED): cv.float_range(min=0.25, max=1.5),
         cv.Optional(CONF_MAX_OUTPUT_TOKENS): cv.int_range(min=1, max=4096),
@@ -57,11 +93,13 @@ async def to_code(config):
     # ESPHome leaves these ESP-IDF parts out unless a component asks; the WebSocket client needs them
     esp32.include_builtin_idf_component("tcp_transport")
     esp32.include_builtin_idf_component("esp-tls")
+    for name, value in SDKCONFIG.items():
+        esp32.add_idf_sdkconfig_option(name, value)
 
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     settings = var.settings()
-    for key in (CONF_SERVER, CONF_MODEL, *OPTIONAL_SETTINGS):
+    for key in (CONF_SERVER, CONF_MODEL, CONF_API_KEY, *OPTIONAL_SETTINGS):
         if key in config:
             cg.add(cg.RawStatement(f"{settings}.{key} = {cg.safe_exp(config[key])};"))
     cg.add(var.set_microphone_source(await microphone.microphone_source_to_code(config[CONF_MICROPHONE])))

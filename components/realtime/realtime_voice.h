@@ -12,6 +12,7 @@
 
 #include "realtime_client.h"
 #include "reply_player.h"
+#include "session_message.h"
 #include "settings.h"
 
 namespace esphome::realtime_voice {
@@ -54,8 +55,7 @@ class RealtimeVoice : public Component {
   ReplyPlayer player_;
   microphone::MicrophoneSource *mic_{nullptr};
   ::realtime::Settings settings_;
-  std::string url_;             // made from the settings
-  std::string session_update_;  // made from the settings
+  ::realtime::Target target_;  // made from the settings
   Trigger<std::string> state_trigger_;
   std::atomic<State> state_{State::IDLE};  // read on the microphone's task
   uint32_t deadline_{0};                   // millis() since entering the state

@@ -78,11 +78,26 @@ std::string connect_url(const Settings &settings) {
   return url + "/realtime?model=" + percent_encoded(settings.model);
 }
 
+std::string request_headers(const Settings &settings) {
+  if (settings.api_key.empty())
+    return "";
+  for (const char c : settings.api_key) {
+    if (c <= 0x20 || c >= 0x7f)
+      return "";  // not a key: a line break here would add a header of its own
+  }
+  return "Authorization: Bearer " + settings.api_key + "\r\n";
+}
+
+Target make_target(const Settings &settings, uint32_t rate) {
+  return {connect_url(settings), request_headers(settings), session_update(settings, rate)};
+}
+
 std::string session_update(const Settings &settings, uint32_t rate) {
   const std::string format = "{\"type\":\"audio/pcm\",\"rate\":" + std::to_string(rate) + "}";
   Object input, output, audio, session;
   input.value("format", format);
-  input.value("transcription", Object().text("language", settings.language).json());
+  input.value("transcription",
+              Object().text("model", settings.transcription_model).text("language", settings.language).json());
   output.value("format", format).text("voice", settings.voice);
   output.value("speed", settings.speed > 0 ? decimal(settings.speed) : "");
   audio.value("input", input.json()).value("output", output.json());

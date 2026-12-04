@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_timer.h>
@@ -26,6 +27,8 @@ static const char APPEND_HEAD[] = "{\"type\":\"input_audio_buffer.append\",\"aud
 static const char APPEND_TAIL[] = "\"}";
 
 bool Client::setup(uint32_t mic_rate) {
+  // This library's error for a request it could not write prints the request, API key and all.
+  esp_log_level_set("transport_ws", ESP_LOG_NONE);
   if (!this->converter_.setup(mic_rate, REPLY_RATE))
     return false;
   this->chunk_bytes_ = mic_rate / CHUNKS_PER_SECOND * sizeof(int16_t);
@@ -43,15 +46,14 @@ bool Client::setup(uint32_t mic_rate) {
   return xTaskCreate(&Client::task, "rt_client", 8192, this, 5, nullptr) == pdPASS;
 }
 
-void Client::connect(const char *url, const char *session_update) {
+void Client::connect(const Target &target) {
   xQueueReset(this->events_);
   this->sent_ = 0;
   this->dropped_ = 0;
   this->oversize_ = 0;
   this->convert_us_ = 0;
   this->reply_bytes_ = 0;
-  this->url_ = url;
-  this->session_update_ = session_update;
+  this->target_ = &target;
   this->mic_starts_at_ = this->mic_.mark();
   this->wanted_ = ++this->turns_;
 }
@@ -135,10 +137,10 @@ void Client::on_ws_event(void *arg, esp_event_base_t base, int32_t id, void *dat
     case WEBSOCKET_EVENT_CLOSED: {
       self->connected_ = false;
       const auto &error = static_cast<const esp_websocket_event_data_t *>(data)->error_handle;
-      char why[96];
-      std::snprintf(why, sizeof(why), "%s, error type %d, socket errno %d, close code %d",
+      char why[128];
+      std::snprintf(why, sizeof(why), "%s, error type %d, socket errno %d, close code %d, HTTP status %d",
                     id == WEBSOCKET_EVENT_CLOSED ? "closed" : "disconnected", static_cast<int>(error.error_type),
-                    error.esp_transport_sock_errno, self->close_code_.load());
+                    error.esp_transport_sock_errno, self->close_code_.load(), error.esp_ws_handshake_status_code);
       self->emit(EventKind::DISCONNECTED, why);
       break;
     }
@@ -214,7 +216,11 @@ void Client::switch_to(uint32_t turn) {
   this->close_code_ = 0;
 
   esp_websocket_client_config_t config = {};
-  config.uri = this->url_;
+  const Target *target = this->target_;
+  config.uri = target->url.c_str();
+  if (!target->headers.empty())
+    config.headers = target->headers.c_str();
+  config.crt_bundle_attach = esp_crt_bundle_attach;  // for wss://
   config.buffer_size = 4096;
   config.task_stack = 6144;
   config.disable_auto_reconnect = true;  // a session that dropped has lost its conversation
@@ -241,8 +247,8 @@ void Client::send_next() {
   if (!this->connected_ || this->ws_ == nullptr)
     return;
   if (!this->configured_) {
-    const char *update = this->session_update_;
-    this->configured_ = this->send_text(update, std::strlen(update));
+    const std::string &update = this->target_.load()->session_update;
+    this->configured_ = this->send_text(update.data(), update.size());
     return;
   }
   const size_t len = this->mic_.read(this->mic_chunk_, this->chunk_bytes_);

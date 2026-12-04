@@ -180,10 +180,12 @@ realtime:
   id: voice
   server: !secret realtime_server  # ws://host:8000/modelship/v1 or wss://api.openai.com/v1
   model: assistant
+  # api_key: !secret realtime_api_key  # sent to the server; it travels unencrypted over ws://
   # Optional; one that is left out takes the server's default:
   # instructions: "You are a helpful voice assistant."
   voice: af_heart  # a Kokoro voice; OpenAI has its own names
-  # language: en
+  # transcription_model: gpt-4o-mini-transcribe  # OpenAI's; modelship transcribes with its pipeline's
+  # language: en  # OpenAI takes it only with a transcription_model
   # speed: 1.0
   # max_output_tokens: 1000
   # reasoning_effort: low

@@ -16,6 +16,15 @@ uvx --python 3.12 --from esphome==2026.11.0b4 esphome run voice-pe.yaml --device
 
 Leave out `--device` to update over Wi-Fi.
 
+## Server
+
+`server` is the API's base address, `ws://…` or `wss://…`, and the device adds `/realtime?model=…`. `wss://` needs a
+certificate of a public authority, so a self-signed one isn't accepted. An `api_key` is sent as a Bearer token, which
+`ws://` carries unencrypted.
+
+`voice`, `transcription_model` and `language` are names the server knows. OpenAI takes a `language` only with a
+`transcription_model`, and both shape only the written transcript: its model hears the audio itself.
+
 ## Layout
 
 | Path | What it is |
