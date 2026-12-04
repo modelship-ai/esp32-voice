@@ -44,6 +44,26 @@ inline bool has_value(const char *msg, const char *quoted_key, const char *expec
   return false;
 }
 
+// Whether the string starting at value ends in a question mark, closing quotes and brackets aside.
+inline bool ends_with_question(const char *value) {
+  if (value == nullptr)
+    return false;
+  size_t end = 0;
+  while (value[end] != '\0' && value[end] != '"')
+    end += value[end] == '\\' && value[end + 1] != '\0' ? 2 : 1;
+  while (end > 0) {
+    if (end >= 2 && value[end - 2] == '\\')
+      end -= 2;  // an escaped quote or line break
+    else if (value[end - 1] == ' ' || value[end - 1] == '\'' || value[end - 1] == ')')
+      end--;
+    else
+      break;
+  }
+  if (end > 0 && value[end - 1] == '?')
+    return true;
+  return end >= 3 && std::strncmp(value + end - 3, "\xef\xbc\x9f", 3) == 0;  // the full-width one
+}
+
 // Copies the string starting at value into out (always terminated), for logging. \" and \\ are
 // unescaped and \n becomes a space; other escapes are kept as written.
 inline void copy_string(const char *value, char *out, size_t cap) {

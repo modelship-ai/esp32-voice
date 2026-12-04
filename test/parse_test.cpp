@@ -5,6 +5,12 @@
 #include "realtime_json.h"
 using namespace realtime;
 int main(int, char **argv) {
+  for (const char *question : {"Do you eat fish?\"", "Fish or meat? \"", "He asked \\\"why?\\\"\"", "Ready?\\n\"",
+                               "(really?)\"", "\xe5\xa5\xbd\xe5\x90\x97\xef\xbc\x9f\""})
+    assert(ends_with_question(question));
+  for (const char *other : {"Here you go.\"", "Why? Because.\"", "\"", "?x\"", "a \\\"quote\\\"\""})
+    assert(!ends_with_question(other));
+  assert(!ends_with_question(nullptr));
   std::ifstream in(argv[1]);
   std::string line;
   while (std::getline(in, line)) {

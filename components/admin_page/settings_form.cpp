@@ -61,6 +61,11 @@ std::string check(const Settings &settings) {
   if (!effort.empty() && effort != "minimal" && effort != "low" && effort != "medium" && effort != "high" &&
       effort != "xhigh")
     return "Pick a reasoning effort from the list.";
+  const std::string &detection = settings.turn_detection, &eagerness = settings.eagerness;
+  if (!detection.empty() && detection != "server_vad" && detection != "semantic_vad")
+    return "Pick how a turn ends from the list.";
+  if (!eagerness.empty() && eagerness != "low" && eagerness != "medium" && eagerness != "high" && eagerness != "auto")
+    return "Pick an eagerness from the list.";
   return "";
 }
 
@@ -75,6 +80,8 @@ std::string apply_settings_form(const Fields &fields, const Settings &current, S
   out.transcription_model = trimmed(field(fields, "transcription_model"));
   out.language = trimmed(field(fields, "language"));
   out.reasoning_effort = trimmed(field(fields, "reasoning_effort"));
+  out.turn_detection = trimmed(field(fields, "turn_detection"));
+  out.eagerness = trimmed(field(fields, "eagerness"));
 
   const std::string typed_key = trimmed(field(fields, "api_key"));
   const bool remove_key = !field(fields, "remove_key").empty();
@@ -83,7 +90,13 @@ std::string apply_settings_form(const Fields &fields, const Settings &current, S
   else if (!remove_key)
     out.api_key = current.api_key;
 
-  double speed = 0, tokens = 0;
+  double speed = 0, tokens = 0, silence = 0, threshold = 0, padding = 0;
+  const bool silence_ok = number(trimmed(field(fields, "silence_duration_ms")), 100, 10000, silence);
+  const bool threshold_ok = number(trimmed(field(fields, "vad_threshold")), 0.05, 1.0, threshold);
+  const bool padding_ok = number(trimmed(field(fields, "prefix_padding_ms")), 1, 5000, padding);
+  out.silence_duration_ms = silence_ok ? static_cast<int>(silence) : 0;
+  out.vad_threshold = threshold_ok ? static_cast<float>(threshold) : 0;
+  out.prefix_padding_ms = padding_ok ? static_cast<int>(padding) : 0;
   const bool speed_ok = number(trimmed(field(fields, "speed")), 0.25, 1.5, speed);
   const bool tokens_ok = number(trimmed(field(fields, "max_output_tokens")), 1, 4096, tokens);
   out.speed = speed_ok ? static_cast<float>(speed) : 0;
@@ -97,6 +110,12 @@ std::string apply_settings_form(const Fields &fields, const Settings &current, S
     return "Speed is a number from 0.25 to 1.5.";
   if (!tokens_ok)
     return "Longest answer is a number from 1 to 4096.";
+  if (!silence_ok)
+    return "The pause is a number from 100 to 10000 ms.";
+  if (!threshold_ok)
+    return "The speech threshold is a number from 0.05 to 1.";
+  if (!padding_ok)
+    return "Audio kept before speech is a number from 1 to 5000 ms.";
   return check(out);
 }
 

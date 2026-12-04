@@ -3,9 +3,10 @@
 Firmware that connects a Home Assistant Voice PE straight to a [modelship](https://github.com/modelship-ai/modelship)
 `/v1/realtime` pipeline.
 
-**State: trial.** One question per wake word ("Okay Nabu" at first) or centre button: it plays the reply and logs what the server heard
-and answered. The button also stops a reply, and the dial sets the volume. It does not listen while it speaks, so
-you can't talk over it.
+**State: trial.** The wake word ("Okay Nabu" at first) or the centre button starts a question. It plays the reply and
+listens again for a follow-up, and the log has what the server heard and answered. The wake word or the button
+interrupts a reply; it does not listen to speech while it speaks. The connection stays up between questions for as
+long as the conversation is kept. The dial sets the volume.
 
 ## Build and flash
 
@@ -39,8 +40,11 @@ Ring during setup: dim orange pulsing is waiting for setup, white pulsing is wai
 device's own, so the browser warns once. The first visit chooses the password; after that the page changes the server,
 key, model and assistant settings, and the next question uses them.
 
+**Taking turns** chooses `server_vad` or `semantic_vad` and its fields; only the chosen kind's are sent. A device
+starts with `semantic_vad` at `medium`.
+
 The wake word is Okay Nabu, Hey Jarvis, Hey Mycroft or Alexa, one at a time, at one of three sensitivities
-(`components/admin_page/wake.h`; the probability each one needs is in `voice-pe.yaml`'s `on_wake_settings`).
+(`components/admin_page/behaviour.h`; the probability each one needs is in `voice-pe.yaml`'s `on_wake_settings`).
 
 **Wi-Fi** changes the network; the device restarts to join it. **Logs** shows the device's information, warnings and errors since it started (the newest 100 KB), including what was
 said and answered, never the key or password. Each line's time counts from the device's start, as it has no clock. The pages use no
@@ -72,7 +76,7 @@ certificate of a public authority, so a self-signed one isn't accepted. An `api_
 | `components/realtime/realtime_voice.*` | The ESPHome component: states and timeouts |
 | `components/realtime/reply_player.*` | Plays a reply through an ESPHome speaker |
 | `components/realtime/marked_ring.*` | The audio buffers, which drop what belongs to an earlier turn |
-| `components/admin_page/site.*`, `*_page.*`, `*_pages.*`, `html.*`, `page_writer.*`, `styles.h`, `settings_form.*`, `wake.*`, `choice.h`, `login.*`, `form.*`, `settings_codec.*`, `log_buffer.*`, `log_text.*` | The settings page: what each request gets, one file per screen, sent in pieces; checks, login, storage format and the kept log; plain C++ |
+| `components/admin_page/site.*`, `*_page.*`, `*_pages.*`, `html.*`, `page_writer.*`, `styles.h`, `settings_form.*`, `behaviour.*`, `choice.h`, `login.*`, `form.*`, `settings_codec.*`, `log_buffer.*`, `log_text.*` | The settings page: what each request gets, one file per screen, sent in pieces; checks, login, storage format and the kept log; plain C++ |
 | `components/admin_page/hotspot_site.*`, `wifi_pages.*`, `networks.*`, `pending_wifi.h`, `hold_button.h` | Setup: the hotspot's page, the network forms, the confirmation and the button's two meanings; plain C++ |
 | `components/admin_page/wifi_link.*`, `setup_panel.*`, `dns_server.*` | The pages' way to ESPHome's Wi-Fi, the button and ring during setup, and the hotspot's name server |
 | `components/admin_page/web_server.*`, `store.*`, `password.*`, `certificate.*` | HTTPS and the port 80 redirect, flash storage, password hash and certificate; ESP-IDF |
@@ -81,4 +85,4 @@ certificate of a public authority, so a self-signed one isn't accepted. An `api_
 | `test/run.sh` | Tone test of the converter; checks the parsing, address and session settings against a modelship checkout, and the settings page's behaviour |
 | `test/fake_device.py` | Does what the device does against a running modelship |
 
-Ring: blue listening, yellow thinking, green speaking, red an error (the Settings page says which).
+Ring: blue listening (dim: listening again), yellow thinking, green speaking, red an error (the Settings page says which).

@@ -18,6 +18,13 @@ struct Settings {
   float speed{0};        // of the spoken reply
   int max_output_tokens{0};
   std::string reasoning_effort;
+  // how the server finds the end of a turn: "server_vad" after a set pause, "semantic_vad" by judging the speech.
+  // Only the fields of the chosen kind are sent.
+  std::string turn_detection;
+  std::string eagerness;  // semantic_vad's
+  int silence_duration_ms{0};  // server_vad's, as are the next two
+  float vad_threshold{0};
+  int prefix_padding_ms{0};
 };
 
 }  // namespace realtime

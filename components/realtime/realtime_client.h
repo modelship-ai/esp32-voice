@@ -1,10 +1,12 @@
 #pragma once
 
 // One connection at a time to a Realtime server over WebSocket. Plain ESP-IDF: no ESPHome types, so
-// another firmware can use it. The owner pushes mono PCM16 at its microphone's rate, polls for what the
-// server reports and reads the reply's audio, mono PCM16 at REPLY_RATE. No call here waits for the
-// network: a task of its own opens, feeds and closes the connection. A reply longer than the buffer is
-// received as fast as it is read: while the buffer is full the connection is not read.
+// another firmware can use it. A connection is one conversation, and carries one turn after another: the owner
+// pushes mono PCM16 at its microphone's rate, polls for what the server reports and reads the turn's reply,
+// mono PCM16 at REPLY_RATE. A response belongs to the turn whose speech ended before it began; what an
+// interrupted one still sends is dropped. No call here waits for the network: a task of its own opens, feeds
+// and closes the connection. A reply longer than the buffer is received as fast as it is read: while the buffer
+// is full the connection is not read.
 
 #include <atomic>
 #include <cstddef>
@@ -37,11 +39,12 @@ enum class EventKind : uint8_t {
 
 struct Event {
   EventKind kind;
-  uint32_t turn;  // the connection it came from
+  uint32_t connection;  // the one it came from
+  bool question;        // ASSISTANT_TRANSCRIPT: whether the answer ends by asking something
   char text[200];
 };
 
-// What happened to the current connection's data, for the owner's log.
+// What happened to the current turn's data, for the owner's log.
 struct Stats {
   uint32_t sent_bytes;          // microphone audio sent
   uint32_t dropped_bytes;       // microphone audio lost
@@ -54,11 +57,20 @@ class Client {
  public:
   // Allocates the buffers and starts the task. mic_rate is the rate of the audio pushed. False when memory runs out.
   bool setup(uint32_t mic_rate);
-  // Asks for a new connection to target, which is copied. Audio pushed from now on is sent once it is up. A wss://
-  // server needs a certificate of a public authority.
+  // Asks for a new connection to target, which is copied, and starts its first turn. Audio pushed from now on is
+  // sent once it is up. A wss:// server needs a certificate of a public authority.
   void connect(const Target &target);
+  // Starts another turn on the connection there is. Audio pushed from now on is the turn's.
+  void next_turn();
+  // Stops the turn's reply after the first played_bytes of it were heard: cancels it unless complete, and tells
+  // the server where the listener stopped. Nothing more of it arrives.
+  void interrupt(uint32_t played_bytes, bool complete);
+  // Drops the audio the server holds and has not taken as a turn.
+  void clear_input();
   // Asks for the connection to be closed. Nothing more is polled from it.
   void close();
+  // How long since anything, a pong included, came from the server.
+  uint32_t quiet_ms() const;
   // Queues microphone audio. Never blocks; audio that doesn't fit is dropped and counted.
   void push_audio(const uint8_t *pcm, size_t len);
   bool poll(Event &event);
@@ -72,12 +84,17 @@ class Client {
   static void task(void *arg);
   void on_data(const esp_websocket_event_data_t *data);
   void on_message();
-  void emit(EventKind kind, const char *value = nullptr);
+  void emit(EventKind kind, const char *value = nullptr, bool question = false);
+  void on_response_event(const char *type);
   void store_reply();
-  // Whether the connection the owner asked for is the one open, so the reply buffer holds its audio.
+  void note_item();
+  // Queues an event for the task to send.
+  void queue_event(const std::string &event);
+  void start_turn();
+  // Whether the reply buffer holds the current turn's response.
   bool reply_ready();
   // the rest runs on the task only
-  void switch_to(uint32_t turn);
+  void switch_to(uint32_t connection);
   void send_next();
   bool send_text(const char *text, size_t len);
 
@@ -93,15 +110,29 @@ class Client {
   RateConverter converter_;
   esp_websocket_client_handle_t ws_{nullptr};  // the task's
 
-  // Each connect() starts a turn. The owner says which one it wants; the task follows.
-  uint32_t turns_{0};                      // the owner's count
-  std::atomic<uint32_t> wanted_{0};        // 0 for no connection
-  std::atomic<uint32_t> current_{0};       // the turn ws_ belongs to
-  Target next_target_;                // of the wanted turn; guarded by target_lock_
-  Target target_;                     // the connection's; the task's
-  SemaphoreHandle_t target_lock_{nullptr};
-  std::atomic<uint32_t> mic_starts_at_{0};    // mic_'s mark when the wanted turn began
-  std::atomic<uint32_t> reply_starts_at_{0};  // reply_'s mark when current_'s connection opened
+  // The owner says which connection it wants; the task follows.
+  uint32_t connections_{0};            // the owner's count
+  std::atomic<uint32_t> wanted_{0};    // 0 for no connection
+  std::atomic<uint32_t> current_{0};   // the connection ws_ is
+  Target next_target_;                 // of the wanted connection; guarded by lock_
+  Target target_;                      // the connection's; the task's
+  SemaphoreHandle_t lock_{nullptr};
+
+  // A turn, counted by the owner. The WebSocket's task notes whose speech ended last and, when a response begins,
+  // whose it is: only the current turn's response is taken.
+  std::atomic<uint32_t> turn_{0};
+  uint32_t heard_turn_{0};                    // the WebSocket task's: whose speech ended last
+  std::atomic<uint32_t> reply_turn_{0};       // whose response is being received
+  std::atomic<uint32_t> mic_starts_at_{0};    // mic_'s mark when the turn began
+  std::atomic<uint32_t> reply_starts_at_{0};  // reply_'s mark when the turn's response began
+  uint32_t mic_turn_{0};                      // the task's: whose audio it is sending
+
+  // the spoken message of the response being received, for truncating it; guarded by lock_
+  char item_id_[80]{};
+  uint32_t item_starts_at_{0};  // in the turn's reply bytes
+
+  QueueHandle_t outbox_{nullptr};  // events for the task to send, before any audio
+  std::atomic<uint32_t> heard_at_ms_{0};
 
   std::atomic<bool> connected_{false};
   std::atomic<uint32_t> sent_{0};

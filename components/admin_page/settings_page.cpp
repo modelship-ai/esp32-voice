@@ -12,6 +12,12 @@ using ::realtime::Settings;
 
 namespace {
 
+static constexpr Choice TURN_DETECTIONS[] = {
+    {"", "server's default"}, {"semantic_vad", "it judges you have finished"}, {"server_vad", "you pause for a set time"}};
+static constexpr Choice EAGERNESSES[] = {
+    {"", "server's default"}, {"low", "low: waits longest"}, {"medium", "medium"}, {"high", "high: answers soonest"},
+    {"auto", "auto"}};
+
 static constexpr Choice EFFORTS[] = {{"", "server's default"}, {"minimal", "minimal"}, {"low", "low"},
                                      {"medium", "medium"},     {"high", "high"},       {"xhigh", "xhigh"}};
 
@@ -42,11 +48,39 @@ void assistant_fields(PageWriter &out, const Settings &settings) {
   out.raw("</fieldset>");
 }
 
-void wake_fields(PageWriter &out, const WakeSettings &wake) {
+void wake_fields(PageWriter &out, const Behaviour &behaviour) {
   out.raw("<fieldset><legend>Wake word</legend>");
-  select_input(out, "wake_word", "Say", WAKE_WORDS, std::size(WAKE_WORDS), wake.word);
-  select_input(out, "wake_sensitivity", "Sensitivity", SENSITIVITIES, std::size(SENSITIVITIES), wake.sensitivity);
+  select_input(out, "wake_word", "Say", WAKE_WORDS, std::size(WAKE_WORDS), behaviour.wake_word);
+  select_input(out, "wake_sensitivity", "Sensitivity", SENSITIVITIES, std::size(SENSITIVITIES), behaviour.sensitivity);
   hint(out, "More sensitive misses you less, and wakes by mistake more.");
+  out.raw("</fieldset>");
+}
+
+void conversation_fields(PageWriter &out, const Behaviour &behaviour) {
+  out.raw("<fieldset><legend>Conversation</legend>");
+  select_input(out, "follow_up", "Listen again after a reply", FOLLOW_UPS, std::size(FOLLOW_UPS), behaviour.follow_up);
+  hint(out, "Without the wake word: 8 seconds after a question, 4 otherwise.");
+  select_input(out, "memory", "Remember the conversation for", MEMORIES, std::size(MEMORIES), behaviour.memory);
+  hint(out, "After the last reply. Anyone who wakes it meanwhile joins in. Longer ones cost more per reply.");
+  out.raw("</fieldset>");
+}
+
+void turn_fields(PageWriter &out, const Settings &settings) {
+  const auto number = [](int value) { return value > 0 ? std::to_string(value) : std::string(); };
+  char threshold[16] = "";
+  if (settings.vad_threshold > 0)
+    std::snprintf(threshold, sizeof(threshold), "%.2f", static_cast<double>(settings.vad_threshold));
+  out.raw("<fieldset><legend>Taking turns</legend>");
+  select_input(out, "turn_detection", "Your turn ends when", TURN_DETECTIONS, std::size(TURN_DETECTIONS),
+               settings.turn_detection);
+  select_input(out, "eagerness", "If it judges: eagerness", EAGERNESSES, std::size(EAGERNESSES), settings.eagerness);
+  hint(out, "How long it waits when you sound unfinished.");
+  input(out, "silence_duration_ms", "If a set pause: its length, in ms", number(settings.silence_duration_ms),
+        "class=m inputmode=numeric", "100 to 10000. Empty: the server's default.");
+  input(out, "vad_threshold", "If a set pause: speech threshold", threshold, "class=m inputmode=decimal",
+        "0.05 to 1. Higher ignores more noise.");
+  input(out, "prefix_padding_ms", "If a set pause: audio kept before speech, in ms", number(settings.prefix_padding_ms),
+        "class=m inputmode=numeric", "1 to 5000");
   out.raw("</fieldset>");
 }
 
@@ -68,7 +102,7 @@ void advanced_fields(PageWriter &out, const Settings &settings) {
 
 }  // namespace
 
-void settings_page(PageWriter &out, const DeviceInfo &info, const Settings &settings, const WakeSettings &wake,
+void settings_page(PageWriter &out, const DeviceInfo &info, const Settings &settings, const Behaviour &behaviour,
                    bool key_set, const std::string &problem, const Notice &notice) {
   begin_page(out, "Settings", styles::SETTINGS);
   page_header(out, info, Section::SETTINGS);
@@ -77,7 +111,9 @@ void settings_page(PageWriter &out, const DeviceInfo &info, const Settings &sett
   out.raw("<form method=post action=/save>");
   server_fields(out, settings, key_set);
   assistant_fields(out, settings);
-  wake_fields(out, wake);
+  turn_fields(out, settings);
+  conversation_fields(out, behaviour);
+  wake_fields(out, behaviour);
   advanced_fields(out, settings);
   out.raw("<div class=act><button>Save</button></div></form>");
   end_page(out, info);

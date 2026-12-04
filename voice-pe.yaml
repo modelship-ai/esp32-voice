@@ -197,7 +197,7 @@ micro_wake_word:
       id: alexa
   vad:
   on_wake_word_detected:
-    - lambda: id(voice).start();
+    - lambda: id(voice).wake();
 
 realtime:
   id: voice
@@ -212,6 +212,9 @@ realtime:
     whole thing itself rather than describing it: a short story is about a hundred and fifty words, with characters,
     events and an ending. Do not refer to these rules. Begin every answer with a short reaction that fits the
     question, followed by a comma or an exclamation mark, and vary it.
+  # how a turn ends: judged from the speech, waiting up to 4 s when it sounds unfinished
+  turn_detection: semantic_vad
+  eagerness: medium
   # Optional; one that is left out takes the server's default:
   # voice: marin  # names are the server's own: OpenAI's, or such as af_heart for Kokoro on modelship
   # transcription_model: gpt-4o-mini-transcribe  # OpenAI's; modelship transcribes with its pipeline's
@@ -224,7 +227,8 @@ realtime:
     channels: 0
     bits_per_sample: 16
   speaker: reply_speaker
-  # blue: listening, yellow: thinking, green: speaking, red for 2 s: something failed (see the log)
+  # blue: listening (dim: listening again, unasked), yellow: thinking, green: speaking, red for 2 s: something
+  # failed (see the log)
   on_state:
     - lambda: |-
         if (id(setup_panel).owns_ring())
@@ -234,8 +238,8 @@ realtime:
           return;
         }
         auto call = id(ring).turn_on();
-        call.set_brightness(0.6f);
-        if (x == "connecting" || x == "listening") {  // talk at once: the audio waits
+        call.set_brightness(x == "following" ? 0.2f : 0.6f);
+        if (x == "connecting" || x == "following" || x == "listening") {  // talk at once: the audio waits
           call.set_rgb(0.0f, 0.2f, 1.0f);
         } else if (x == "thinking") {
           call.set_rgb(1.0f, 0.6f, 0.0f);
@@ -264,12 +268,7 @@ admin_page:
   panel_id: setup_panel
   button: center_button
   on_short_press:
-    - lambda: |-
-        if (id(voice).is_idle()) {
-          id(voice).start();
-        } else {
-          id(voice).cancel();
-        }
+    - lambda: id(voice).press();
   # The cutoffs are the probability a word must reach, out of 255, for slightly, moderately and very sensitive. The
   # first three words' are the stock firmware's. For Alexa the first is its model's own and the others are estimates.
   on_wake_settings:

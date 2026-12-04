@@ -23,6 +23,8 @@ const TextField TEXT_FIELDS[] = {
     {"transcription_model", &Settings::transcription_model},
     {"language", &Settings::language},
     {"reasoning_effort", &Settings::reasoning_effort},
+    {"turn_detection", &Settings::turn_detection},
+    {"eagerness", &Settings::eagerness},
 };
 
 const char HEADER[] = "settings 1\n";
@@ -39,10 +41,14 @@ std::string encode_settings(const Settings &settings) {
   std::string out = HEADER;
   for (const TextField &field : TEXT_FIELDS)
     put(out, field.name, settings.*field.value);
-  char speed[16];
-  std::snprintf(speed, sizeof(speed), "%.2f", static_cast<double>(settings.speed));
-  put(out, "speed", speed);
+  char decimal[16];
+  std::snprintf(decimal, sizeof(decimal), "%.2f", static_cast<double>(settings.speed));
+  put(out, "speed", decimal);
   put(out, "max_output_tokens", std::to_string(settings.max_output_tokens));
+  put(out, "silence_duration_ms", std::to_string(settings.silence_duration_ms));
+  std::snprintf(decimal, sizeof(decimal), "%.2f", static_cast<double>(settings.vad_threshold));
+  put(out, "vad_threshold", decimal);
+  put(out, "prefix_padding_ms", std::to_string(settings.prefix_padding_ms));
   return out;
 }
 
@@ -69,6 +75,12 @@ bool decode_settings(const std::string &stored, Settings &settings) {
       found.speed = std::strtof(value.c_str(), nullptr);
     if (name == "max_output_tokens")
       found.max_output_tokens = std::atoi(value.c_str());
+    if (name == "silence_duration_ms")
+      found.silence_duration_ms = std::atoi(value.c_str());
+    if (name == "vad_threshold")
+      found.vad_threshold = std::strtof(value.c_str(), nullptr);
+    if (name == "prefix_padding_ms")
+      found.prefix_padding_ms = std::atoi(value.c_str());
     at = line + length + 2;
   }
   settings = found;

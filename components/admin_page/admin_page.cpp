@@ -36,10 +36,11 @@ void AdminPage::setup() {
     else
       ESP_LOGE(TAG, "The stored settings can't be read; using the built-in ones");
   }
-  if (::admin::store_read("wake", stored) && !::admin::decode_wake(stored, this->wake_))
-    ESP_LOGE(TAG, "The stored wake word can't be read; using the built-in one");
+  // stored as "wake" since it held only that
+  if (::admin::store_read("wake", stored) && !::admin::decode_behaviour(stored, this->behaviour_))
+    ESP_LOGE(TAG, "The stored wake word and conversation can't be read; using the built-in ones");
   ::admin::store_read("password", this->password_);
-  this->site_ = std::make_unique<::admin::Site>(*this, settings, this->wake_);
+  this->site_ = std::make_unique<::admin::Site>(*this, settings, this->behaviour_);
   this->hotspot_site_ = std::make_unique<::admin::HotspotSite>(*this, HOTSPOT_ADDRESS);
   if (!::admin::device_certificate(this->certificate_) ||
       !::admin::start_web_servers(*this->site_, *this->hotspot_site_, HOTSPOT_ADDRESS, this->certificate_) ||
@@ -49,7 +50,7 @@ void AdminPage::setup() {
 
 void AdminPage::loop() {
   this->hotspot_up_ = this->wifi_->hotspot();
-  this->apply_wake_();
+  this->apply_behaviour_();
   LockGuard guard(this->lock_);
   if (this->has_saved_) {
     this->voice_->configure(this->saved_);
@@ -60,17 +61,20 @@ void AdminPage::loop() {
     this->problem_ = this->voice_->last_problem();
 }
 
-void AdminPage::apply_wake_() {
-  ::admin::WakeSettings wake;
+void AdminPage::apply_behaviour_() {
+  ::admin::Behaviour behaviour;
   {
     LockGuard guard(this->lock_);
-    if (!this->has_wake_)
+    if (!this->has_behaviour_)
       return;
-    wake = this->wake_;
-    this->has_wake_ = false;
+    behaviour = this->behaviour_;
+    this->has_behaviour_ = false;
   }
-  this->wake_trigger_.trigger(wake.word, wake.sensitivity);
-  ESP_LOGI(TAG, "Wake word %s, sensitivity %s", wake.word.c_str(), wake.sensitivity.c_str());
+  this->voice_->set_conversation(behaviour.follows_up(), behaviour.memory_ms());
+  this->wake_trigger_.trigger(behaviour.wake_word, behaviour.sensitivity);
+  ESP_LOGI(TAG, "Wake word %s, sensitivity %s; listening again %s, conversations kept %s min",
+           behaviour.wake_word.c_str(), behaviour.sensitivity.c_str(), behaviour.follow_up.c_str(),
+           behaviour.memory.c_str());
 }
 
 void AdminPage::dump_config() {
@@ -105,12 +109,12 @@ bool AdminPage::save_settings(const ::realtime::Settings &settings) {
   return true;
 }
 
-bool AdminPage::save_wake(const ::admin::WakeSettings &wake) {
-  if (!::admin::store_write("wake", ::admin::encode_wake(wake)))
+bool AdminPage::save_behaviour(const ::admin::Behaviour &behaviour) {
+  if (!::admin::store_write("wake", ::admin::encode_behaviour(behaviour)))
     return false;
   LockGuard guard(this->lock_);
-  this->wake_ = wake;
-  this->has_wake_ = true;
+  this->behaviour_ = behaviour;
+  this->has_behaviour_ = true;
   return true;
 }
 

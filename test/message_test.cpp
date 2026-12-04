@@ -20,6 +20,9 @@ int main() {
   full.speed = 1.25f;
   full.max_output_tokens = 500;
   full.reasoning_effort = "low";
+  full.turn_detection = "semantic_vad";
+  full.eagerness = "low";
+  full.silence_duration_ms = 900;  // of the other kind: not sent
   for (const Settings &settings : {bare, full}) {
     const realtime::Target target = realtime::make_target(settings, 24000);
     std::printf("%s\n%s\n", target.url.c_str(), target.session_update.c_str());
@@ -33,4 +36,11 @@ int main() {
       headers.replace(at, 2, "|");
     std::printf("%s\n", headers.c_str());
   }
+  std::printf("%s\n%s\n%s\n", realtime::clear_message().c_str(), realtime::cancel_message().c_str(),
+              realtime::truncate_message("item_1", 1500).c_str());
+  Settings pause = full;
+  pause.turn_detection = "server_vad";
+  pause.vad_threshold = 0.6f;
+  pause.prefix_padding_ms = 200;
+  std::printf("%s\n", realtime::session_update(pause, 24000).c_str());
 }

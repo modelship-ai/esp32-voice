@@ -69,6 +69,31 @@ std::string percent_encoded(const std::string &value) {
   return out;
 }
 
+// An event of the device's, with rest added to it.
+Object device_event(const char *type) {
+  Object event;
+  event.text("type", type).text("event_id", DEVICE_EVENT_ID);
+  return event;
+}
+
+// The turn detection chosen, with the fields of its kind; nothing when none is.
+std::string turn_detection(const Settings &settings) {
+  if (settings.turn_detection.empty())
+    return "";
+  Object chosen;
+  chosen.text("type", settings.turn_detection);
+  if (settings.turn_detection == "semantic_vad") {
+    chosen.text("eagerness", settings.eagerness);
+  } else {
+    chosen.value("threshold", settings.vad_threshold > 0 ? decimal(settings.vad_threshold) : "");
+    chosen.value("silence_duration_ms",
+                 settings.silence_duration_ms > 0 ? std::to_string(settings.silence_duration_ms) : "");
+    chosen.value("prefix_padding_ms",
+                 settings.prefix_padding_ms > 0 ? std::to_string(settings.prefix_padding_ms) : "");
+  }
+  return chosen.json();
+}
+
 }  // namespace
 
 std::string connect_url(const Settings &settings) {
@@ -98,6 +123,7 @@ std::string session_update(const Settings &settings, uint32_t rate) {
   input.value("format", format);
   input.value("transcription",
               Object().text("model", settings.transcription_model).text("language", settings.language).json());
+  input.value("turn_detection", turn_detection(settings));
   output.value("format", format).text("voice", settings.voice);
   output.value("speed", settings.speed > 0 ? decimal(settings.speed) : "");
   audio.value("input", input.json()).value("output", output.json());
@@ -107,6 +133,18 @@ std::string session_update(const Settings &settings, uint32_t rate) {
   session.value("reasoning", Object().text("effort", settings.reasoning_effort).json());
   session.value("audio", audio.json());
   return Object().text("type", "session.update").value("session", session.json()).json();
+}
+
+std::string clear_message() { return device_event("input_audio_buffer.clear").json(); }
+
+std::string cancel_message() { return device_event("response.cancel").json(); }
+
+std::string truncate_message(const std::string &item_id, uint32_t audio_end_ms) {
+  return device_event("conversation.item.truncate")
+      .text("item_id", item_id)
+      .value("content_index", "0")
+      .value("audio_end_ms", std::to_string(audio_end_ms))
+      .json();
 }
 
 }  // namespace realtime

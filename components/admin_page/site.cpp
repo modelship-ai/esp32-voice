@@ -75,7 +75,7 @@ Response Site::show(const Request &request) {
   Notice notice;
   if (request.query == "saved")
     notice.done = "Saved. New settings in use.";
-  return this->settings_view(this->settings_, this->wake_, notice);
+  return this->settings_view(this->settings_, this->behaviour_, notice);
 }
 
 Response Site::setup(const Request &request) {
@@ -123,19 +123,19 @@ Response Site::save(const Request &request) {
     return this->login_view({"Log in again; nothing was saved.", ""}, 403);
   const Fields fields = parse_form(request.body);
   Settings typed;
-  WakeSettings wake;
+  Behaviour behaviour;
   std::string wrong = apply_settings_form(fields, this->settings_, typed);
-  const std::string wake_wrong = apply_wake_form(fields, this->wake_, wake);
+  const std::string behaviour_wrong = apply_behaviour_form(fields, this->behaviour_, behaviour);
   if (wrong.empty())
-    wrong = wake_wrong;
+    wrong = behaviour_wrong;
   if (!wrong.empty())
-    return this->settings_view(typed, wake, {wrong, ""});
+    return this->settings_view(typed, behaviour, {wrong, ""});
   if (!this->host_.save_settings(typed))
-    return this->settings_view(typed, wake, {"The settings could not be stored.", ""});
+    return this->settings_view(typed, behaviour, {"The settings could not be stored.", ""});
   this->settings_ = typed;
-  if (!this->host_.save_wake(wake))
-    return this->settings_view(typed, wake, {"The wake word could not be stored.", ""});
-  this->wake_ = wake;
+  if (!this->host_.save_behaviour(behaviour))
+    return this->settings_view(typed, behaviour, {"The wake word and conversation could not be stored.", ""});
+  this->behaviour_ = behaviour;
   return redirect_to("/?saved");
 }
 
@@ -200,12 +200,12 @@ Response Site::change_wifi(const Request &request) {
 }
 
 // The pages are written when they are sent, from copies taken here.
-Response Site::settings_view(const Settings &shown, const WakeSettings &wake, const Notice &notice) {
+Response Site::settings_view(const Settings &shown, const Behaviour &behaviour, const Notice &notice) {
   // whether a key is stored is about the settings in use, not about a form that was refused
   const bool key_set = !this->settings_.api_key.empty();
   const std::string problem = this->host_.last_problem();
   const DeviceInfo info = this->host_.info();
-  return page_response([=](PageWriter &out) { settings_page(out, info, shown, wake, key_set, problem, notice); },
+  return page_response([=](PageWriter &out) { settings_page(out, info, shown, behaviour, key_set, problem, notice); },
                        notice.error.empty() ? 200 : 400);
 }
 

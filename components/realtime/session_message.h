@@ -24,4 +24,14 @@ std::string request_headers(const Settings &settings);
 // The session.update event: PCM16 at rate both ways, and what the settings choose.
 std::string session_update(const Settings &settings, uint32_t rate);
 
+// The events the device sends in a running session. Each carries DEVICE_EVENT_ID, which a server's error about it
+// quotes, so that such an error ends nothing.
+static constexpr const char *DEVICE_EVENT_ID = "device";
+// Drops audio appended and not yet taken as a turn.
+std::string clear_message();
+// Stops the response being made.
+std::string cancel_message();
+// Tells the server that only the first audio_end_ms of a spoken message was heard.
+std::string truncate_message(const std::string &item_id, uint32_t audio_end_ms);
+
 }  // namespace realtime

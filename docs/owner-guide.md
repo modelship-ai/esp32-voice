@@ -25,6 +25,12 @@ you choose. You set it up once from a phone.
 
 Now say **"Okay Nabu"**, wait for the blue ring, and ask. You can also just press the centre button.
 
+## If it talks over you, or is slow to answer
+
+Under **Taking turns** on **Settings**, it judges whether you have finished. Set eagerness to **low** if it cuts in
+while you think, or **high** if you wait too long. If it still cuts in between sentences, choose **you pause for a
+set time** and give a pause such as 1200 ms.
+
 ## Wake word
 
 On **Settings** you can pick **Okay Nabu**, **Hey Jarvis**, **Hey Mycroft** or **Alexa**; one works at a time. If it
@@ -35,18 +41,29 @@ often misses you, choose a higher sensitivity; if it wakes by mistake, a lower o
 | Ring | Meaning |
 |---|---|
 | Blue | Listening |
+| Dim blue | Listening for your reply: just talk |
 | Yellow | Thinking |
 | Green | Speaking |
 | Red, briefly | Something failed. **Settings** says what |
 
 - **Centre button:** starts a question, or stops one.
+- **Wake word while it speaks:** it stops and listens.
 - **Dial:** volume.
 - **Side switch:** mutes the microphone.
-- It does not listen while it speaks, and each question stands alone: it doesn't remember the one before.
+- It does not listen to what you say while it speaks; only the wake word or the button stops it.
+
+## Conversations
+
+After a reply the ring turns dim blue for a few seconds: answer without the wake word. Say nothing and it stops
+listening.
+
+It remembers the conversation for 5 minutes after the last reply, so "tell me more" still works. To make it forget at
+once, press the button while the ring is dim blue. Anyone who wakes it within that time joins the same conversation.
+**Settings** changes how long it remembers, or turns off listening again. Saving settings also starts afresh.
 
 ## The settings page
 
-- **Settings:** server, model, API key, how the assistant should behave, its voice, the wake word.
+- **Settings:** server, model, API key, how the assistant should behave, its voice, when your turn ends, the conversation, the wake word.
 - **Wi-Fi:** move it to another network.
 - **Logs:** what it heard and answered, and any errors. Cleared when it restarts.
 - **Device:** change your password; firmware version.
@@ -60,5 +77,6 @@ often misses you, choose a higher sensitivity; if it wakes by mistake, a lower o
 ## Privacy
 
 The wake word is recognised on the device. After it, or a button press, what you say is sent to the server in
-**Settings** (OpenAI unless you change it) until you stop speaking. Your API key stays on the device and is never
+**Settings** (OpenAI unless you change it) until you stop speaking. That includes what you say while the ring is dim
+blue. Your API key stays on the device and is never
 shown again.

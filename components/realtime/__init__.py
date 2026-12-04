@@ -15,6 +15,11 @@ CONF_LANGUAGE = "language"
 CONF_SPEED = "speed"
 CONF_MAX_OUTPUT_TOKENS = "max_output_tokens"
 CONF_REASONING_EFFORT = "reasoning_effort"
+CONF_TURN_DETECTION = "turn_detection"
+CONF_EAGERNESS = "eagerness"
+CONF_SILENCE_DURATION_MS = "silence_duration_ms"
+CONF_VAD_THRESHOLD = "vad_threshold"
+CONF_PREFIX_PADDING_MS = "prefix_padding_ms"
 # the settings that are only sent when given
 OPTIONAL_SETTINGS = (
     CONF_INSTRUCTIONS,
@@ -24,6 +29,11 @@ OPTIONAL_SETTINGS = (
     CONF_SPEED,
     CONF_MAX_OUTPUT_TOKENS,
     CONF_REASONING_EFFORT,
+    CONF_TURN_DETECTION,
+    CONF_EAGERNESS,
+    CONF_SILENCE_DURATION_MS,
+    CONF_VAD_THRESHOLD,
+    CONF_PREFIX_PADDING_MS,
 )
 
 DEPENDENCIES = ["network", "microphone", "speaker"]
@@ -79,6 +89,11 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_SPEED): cv.float_range(min=0.25, max=1.5),
         cv.Optional(CONF_MAX_OUTPUT_TOKENS): cv.int_range(min=1, max=4096),
         cv.Optional(CONF_REASONING_EFFORT): cv.one_of("minimal", "low", "medium", "high", "xhigh", lower=True),
+        cv.Optional(CONF_TURN_DETECTION): cv.one_of("server_vad", "semantic_vad", lower=True),
+        cv.Optional(CONF_EAGERNESS): cv.one_of("low", "medium", "high", "auto", lower=True),
+        cv.Optional(CONF_SILENCE_DURATION_MS): cv.int_range(min=100, max=10000),
+        cv.Optional(CONF_VAD_THRESHOLD): cv.float_range(min=0.05, max=1.0),
+        cv.Optional(CONF_PREFIX_PADDING_MS): cv.int_range(min=1, max=5000),
         cv.Required(CONF_MICROPHONE): microphone.microphone_source_schema(
             min_bits_per_sample=16, max_bits_per_sample=16
         ),

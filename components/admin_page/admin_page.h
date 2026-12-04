@@ -38,7 +38,7 @@ class AdminPage : public Component, public ::admin::SiteHost, public ::admin::Ho
   bool set_password(const std::string &password) override;
   bool check_password(const std::string &password) override;
   bool save_settings(const ::realtime::Settings &settings) override;
-  bool save_wake(const ::admin::WakeSettings &wake) override;
+  bool save_behaviour(const ::admin::Behaviour &behaviour) override;
   std::string last_problem() override;
   std::string random_token() override;
   int64_t now_ms() override;
@@ -55,7 +55,7 @@ class AdminPage : public Component, public ::admin::SiteHost, public ::admin::Ho
   ::admin::DeviceInfo info() override;
 
  protected:
-  void apply_wake_();
+  void apply_behaviour_();
 
   realtime_voice::RealtimeVoice *voice_{nullptr};
   LogKeeper *logs_{nullptr};
@@ -70,8 +70,8 @@ class AdminPage : public Component, public ::admin::SiteHost, public ::admin::Ho
   Mutex lock_;  // guards what follows
   ::realtime::Settings saved_;
   bool has_saved_{false};  // the voice has not taken saved_ yet
-  ::admin::WakeSettings wake_;
-  bool has_wake_{true};  // the wake word's models have not been given wake_ yet
+  ::admin::Behaviour behaviour_;
+  bool has_behaviour_{true};  // the voice and the wake word's models have not been given behaviour_ yet
   std::string problem_;
 };
 

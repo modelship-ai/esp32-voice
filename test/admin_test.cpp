@@ -51,9 +51,9 @@ struct Device : admin::SiteHost, admin::HotspotHost {
     saves++;
     return true;
   }
-  admin::WakeSettings wake;
-  bool save_wake(const admin::WakeSettings &value) override {
-    wake = value;
+  admin::Behaviour behaviour;
+  bool save_behaviour(const admin::Behaviour &value) override {
+    behaviour = value;
     return true;
   }
   std::string last_problem() override { return problem; }
@@ -199,27 +199,48 @@ int main() {
   check(site.handle(post("/save", form("ws://x", "", std::string(3999, 'a')), "token2")).status == 303,
         "the longest prompt fits");
 
-  // the wake word
-  check(has(text_of(site.handle(get("token2"))), "<option value=\"okay_nabu\" selected>Okay Nabu") &&
-            has(text_of(site.handle(get("token2"))), "<option value=\"slight\" selected>"),
-        "a device starts with Okay Nabu, slightly sensitive");
+  // taking turns
+  check(site.handle(post("/save", form("ws://x", "", "", "&turn_detection=server_vad&silence_duration_ms=1200&"
+                                                          "vad_threshold=0.6&prefix_padding_ms=200&eagerness=low"),
+                         "token2")).status == 303 &&
+            device.saved.turn_detection == "server_vad" && device.saved.silence_duration_ms == 1200 &&
+            device.saved.vad_threshold == 0.6f && device.saved.prefix_padding_ms == 200 && device.saved.eagerness == "low",
+        "how a turn ends is saved");
+  check(has(text_of(site.handle(get("token2"))), "<option value=\"server_vad\" selected>") &&
+            has(text_of(site.handle(get("token2"))), "value=\"1200\""),
+        "and shown");
+  for (const char *bad : {"&turn_detection=none", "&eagerness=eager", "&silence_duration_ms=50", "&vad_threshold=2",
+                          "&prefix_padding_ms=x"})
+    check(site.handle(post("/save", form("ws://x", "", "", bad), "token2")).status == 400, "bad turn values are refused");
+
+  // the wake word and the conversation
+  std::string page_now = text_of(site.handle(get("token2")));
+  check(has(page_now, "<option value=\"okay_nabu\" selected>Okay Nabu") && has(page_now, "<option value=\"slight\" selected>") &&
+            has(page_now, "<option value=\"on\" selected>Yes") && has(page_now, "<option value=\"5\" selected>5 minutes"),
+        "a device starts with Okay Nabu, listening again and 5 minutes of memory");
   const int saves = device.saves;
-  check(site.handle(post("/save", form("ws://x", "", "", "&wake_word=alexa&wake_sensitivity=very"), "token2")).status == 303 &&
-            device.wake.word == "alexa" && device.wake.sensitivity == "very",
-        "another word is saved");
+  check(site.handle(post("/save", form("ws://x", "", "", "&wake_word=alexa&wake_sensitivity=very&follow_up=off&memory=15"),
+                         "token2")).status == 303 &&
+            device.behaviour.wake_word == "alexa" && device.behaviour.sensitivity == "very" &&
+            !device.behaviour.follows_up() && device.behaviour.memory_ms() == 15 * 60 * 1000,
+        "other choices are saved");
   check(has(text_of(site.handle(get("token2"))), "<option value=\"alexa\" selected>Alexa"), "and shown");
   site.handle(post("/save", form("ws://x", "", ""), "token2"));
-  check(device.wake.word == "alexa", "a form without it keeps it");
-  check(site.handle(post("/save", form("ws://x", "", "", "&wake_word=computer"), "token2")).status == 400 &&
-            device.saves == saves + 2 && device.wake.word == "alexa",
-        "an unknown word is refused, and nothing is saved");
-  admin::WakeSettings read_back;
-  check(admin::decode_wake(admin::encode_wake(device.wake), read_back) && read_back.word == "alexa" &&
-            read_back.sensitivity == "very",
-        "the stored wake word reads back");
-  check(!admin::decode_wake("computer\nvery", read_back) && !admin::decode_wake("alexa", read_back) &&
-            read_back.word == "alexa",
+  check(device.behaviour.wake_word == "alexa" && device.behaviour.memory == "15", "a form without them keeps them");
+  check(site.handle(post("/save", form("ws://x", "", "", "&memory=60"), "token2")).status == 400 &&
+            device.saves == saves + 2 && device.behaviour.memory == "15",
+        "an unlisted value is refused, and nothing is saved");
+  admin::Behaviour read_back;
+  check(admin::decode_behaviour(admin::encode_behaviour(device.behaviour), read_back) && read_back.wake_word == "alexa" &&
+            read_back.sensitivity == "very" && read_back.follow_up == "off" && read_back.memory == "15",
+        "the stored choices read back");
+  check(admin::decode_behaviour("hey_jarvis\nmoderate", read_back) && read_back.wake_word == "hey_jarvis" &&
+            read_back.follow_up == "on" && read_back.memory == "5",
+        "what an earlier firmware stored reads, with the rest as a device starts");
+  check(!admin::decode_behaviour("computer\nvery", read_back) && !admin::decode_behaviour("alexa", read_back) &&
+            read_back.wake_word == "hey_jarvis",
         "broken bytes don't");
+  check(admin::Behaviour{"alexa", "very", "on", "0"}.memory_ms() == 0, "memory can be off");
 
   device.problem = "server error: <bad> voice";
   check(has(text_of(site.handle(get("token2"))), "server error: &lt;bad&gt; voice"), "the last problem is shown");
@@ -393,6 +414,15 @@ int main() {
   full.speed = 1.25f;
   full.max_output_tokens = 500;
   full.reasoning_effort = "low";
+  full.turn_detection = "semantic_vad";
+  full.eagerness = "high";
+  full.silence_duration_ms = 700;
+  full.vad_threshold = 0.5f;
+  full.prefix_padding_ms = 100;
+  check(admin::decode_settings(admin::encode_settings(full), back) && back.turn_detection == "semantic_vad" &&
+            back.eagerness == "high" && back.silence_duration_ms == 700 && back.vad_threshold == 0.5f &&
+            back.prefix_padding_ms == 100,
+        "the turn settings read back");
   check(admin::decode_settings(admin::encode_settings(full), back) && back.instructions == full.instructions &&
             back.server == full.server && back.model == full.model && back.api_key == "k" && back.voice == "marin" &&
             back.transcription_model == "t" && back.language == "en" && back.speed == 1.25f &&
