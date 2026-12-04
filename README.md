@@ -40,7 +40,8 @@ On the device's **Settings** page, `server` is the API's base address and the de
 | OpenAI (what a device starts with) | `wss://api.openai.com/v1` | `gpt-realtime-mini` |
 | modelship | `ws://<host>:8000/modelship/v1` | `assistant` |
 
-[examples/modelship.yaml](examples/modelship.yaml) is a modelship config with the pipeline. `wss://` needs a
+modelship has an [example config with the
+pipeline](https://github.com/modelship-ai/modelship/blob/main/config/examples/realtime.yaml). `wss://` needs a
 certificate of a public authority, so a self-signed one isn't accepted. An API key is sent as a Bearer token, which
 `ws://` carries unencrypted.
 
