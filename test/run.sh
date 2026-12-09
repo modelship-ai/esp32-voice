@@ -1,8 +1,6 @@
 #!/bin/sh
 # The tests that run on a computer: the rate converter, the conversation's rules, the reading of server events and
-# the settings pages. With a modelship checkout that has a .venv, also what the device sends and reads against
-# modelship's own code.
-# Usage: test/run.sh [modelship checkout]
+# the settings pages.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 realtime="$here/../components/realtime"
@@ -35,13 +33,3 @@ build admin_test -I "$out/include" -I "$admin" "$here/admin_test.cpp" \
   "$admin/networks.cpp" "$admin/page_writer.cpp" "$admin/settings_codec.cpp" "$admin/settings_form.cpp" \
   "$admin/settings_page.cpp" "$admin/site.cpp" "$admin/wifi_pages.cpp"
 "$out/admin_test"
-
-checkout=$1
-[ -n "$checkout" ] || { echo "modelship checks: skipped (no checkout given)"; exit 0; }
-build parse_test "$here/parse_test.cpp" "$realtime/server_events.cpp" "$realtime/session_message.cpp"
-build message_test "$here/message_test.cpp" "$realtime/session_message.cpp"
-"$out/message_test" > "$out/messages.txt"
-cd "$checkout"
-.venv/bin/python "$here/events.py" > "$out/events.jsonl"
-"$out/parse_test" "$out/events.jsonl"
-PYTHONPATH=. .venv/bin/python "$here/session_check.py" "$out/messages.txt"

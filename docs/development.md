@@ -75,13 +75,12 @@ In `components/admin_page/`:
 
 ```bash
 sh test/run.sh                        # needs gcc and g++
-sh test/run.sh /path/to/modelship     # also checks against modelship; the checkout needs a .venv
 ```
 
-The first runs the rate converter's tone test, the conversation's rules against a fake device and clock, the reading
-of server events and the settings pages. The second also feeds the reader events that modelship generates, and has
-modelship's session code accept everything the device sends. CI runs the first and builds the firmware; nothing tests
-the ESP-IDF and ESPHome files short of a device.
+This runs the rate converter's tone test, the conversation's rules against a fake device and clock, the reading and
+building of the protocol's messages and the settings pages. CI runs it and builds the firmware; nothing tests the
+ESP-IDF and ESPHome files short of a device. The server's side of the protocol is tested in
+[modelship](https://github.com/modelship-ai/modelship).
 
 ## The conversation
 
