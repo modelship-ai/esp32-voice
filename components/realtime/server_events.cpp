@@ -26,6 +26,12 @@ ServerEvent tool_calls(const char *message, bool all_ended) {
   return report(kind, string_value(call, "\"name\""), false, string_value(call, "\"arguments\""));
 }
 
+std::string item_id(const char *message) {
+  char id[80];
+  copy_string(string_value(message, "\"item_id\""), id, sizeof(id));
+  return id;
+}
+
 // An event of a response, taken only while that response is the current turn's.
 ServerEvent response_event(const char *type, const char *message, const TurnTracker &turns, CallTracker &calls) {
   if (string_is(type, "response.created")) {
@@ -42,8 +48,12 @@ ServerEvent response_event(const char *type, const char *message, const TurnTrac
     const char *transcript = string_value(message, "\"transcript\"");
     return report(EventKind::ASSISTANT_TRANSCRIPT, transcript, ends_with_question(transcript));
   }
+  if (string_is(type, "response.mcp_call_arguments.done")) {
+    calls.announced(item_id(message));
+    return {};
+  }
   if (string_is(type, "response.mcp_call.completed") || string_is(type, "response.mcp_call.failed"))
-    return calls.ended() ? report(EventKind::TOOLS_DONE) : ServerEvent{};
+    return calls.ended(item_id(message)) ? report(EventKind::TOOLS_DONE) : ServerEvent{};
   if (string_is(type, "response.done")) {
     if (has_value(message, "\"status\"", "failed")) {
       const char *why = string_value(message, "\"message\"");

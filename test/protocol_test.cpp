@@ -56,11 +56,16 @@ static const char *const CALLS_DONE = R"({"type":"response.done","response":{"st
 static const char *const CALL_ENDED = R"({"type":"response.mcp_call.completed","item_id":"call_1"})";
 static const char *const CALL_FAILED = R"({"type":"response.mcp_call.failed","item_id":"call_2"})";
 
+static const char *const CALL_WRITTEN = R"({"type":"response.mcp_call_arguments.done","item_id":"call_1","arguments":"{}"})";
+static const char *const OTHER_WRITTEN = R"({"type":"response.mcp_call_arguments.done","item_id":"call_2","arguments":"{}"})";
+
 static void tool_calls() {
   TurnTracker turns;
   turns.advance();
   read(STOPPED, turns);
   read(CREATED, turns);
+  read(CALL_WRITTEN, turns);
+  read(OTHER_WRITTEN, turns);
   // a response that holds calls is not the end of the turn; the server runs them afterwards
   const ServerEvent started = read(CALLS_DONE, turns);
   assert(started.kind == Kind::REPORT && started.report == EventKind::TOOLS_STARTED);
@@ -76,9 +81,22 @@ static void tool_calls() {
 
   // the calls may end before the response is heard to be done
   read(CREATED, turns);
+  read(CALL_WRITTEN, turns);
+  read(OTHER_WRITTEN, turns);
   assert(read(CALL_ENDED, turns).kind == Kind::NOTHING);
   assert(read(CALL_FAILED, turns).kind == Kind::NOTHING);
   assert(read(CALLS_DONE, turns).report == EventKind::TOOLS_DONE);
+
+  // an interrupted response's calls end late, and are not the next response's
+  turns.advance();
+  turns.heard();
+  read(CREATED, turns);
+  read(R"({"type":"response.mcp_call_arguments.done","item_id":"call_3","arguments":"{}"})", turns);
+  assert(read(R"({"type":"response.done","response":{"output":[{"type":"mcp_call","name":"next"}]}})", turns).report ==
+         EventKind::TOOLS_STARTED);
+  assert(read(CALL_ENDED, turns).kind == Kind::NOTHING);
+  assert(read(CALL_FAILED, turns).kind == Kind::NOTHING);
+  assert(read(R"({"type":"response.mcp_call.completed","item_id":"call_3"})", turns).report == EventKind::TOOLS_DONE);
 
   // calls of a response nobody waits for any more are no one's
   turns.advance();
