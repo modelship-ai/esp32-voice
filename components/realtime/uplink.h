@@ -1,7 +1,7 @@
 #pragma once
 
 // What goes to the server, in order: the session's settings, the owner's events, then the microphone's audio,
-// converted to the server's rate. The owner queues from its task; send_next() runs on the sending task.
+// at the rate those settings declare. The owner queues from its task; send_next() runs on the sending task.
 
 #include <atomic>
 #include <cstddef>
@@ -33,8 +33,9 @@ class Uplink {
   // Owner: queues microphone audio. Never blocks; audio that doesn't fit is dropped and counted.
   void push_audio(const uint8_t *pcm, size_t len);
 
-  // Sending task: the connection is a new one, which hears the settings first.
-  void new_connection();
+  // Sending task: the connection is a new one, which hears the settings first and then audio at input_rate:
+  // the microphone's own, or REPLY_RATE.
+  void new_connection(uint32_t input_rate);
   // Sending task: sends the next thing waiting, if any. The settings go at once; everything else waits for ready,
   // which is whether the server is done listing its tools.
   void send_next(Connection &connection, const std::string &session_update, bool ready);
@@ -52,8 +53,11 @@ class Uplink {
   const TurnTracker &turns_;
   MarkedRing mic_;  // written by the owner, read by the sending task
   QueueHandle_t events_{nullptr};
-  RateConverter converter_;
+  RateConverter converter_;  // from the microphone's rate to REPLY_RATE
+  uint32_t mic_rate_{0};
+  bool converting_{false};  // the sending task's: this connection's audio goes through converter_
   char *frame_{nullptr};  // the audio event being sent
+  size_t frame_bytes_{0};
   int16_t *pcm_{nullptr};  // converted audio waiting to be encoded
   uint8_t *chunk_{nullptr};
   size_t chunk_bytes_{0};  // microphone audio per audio event

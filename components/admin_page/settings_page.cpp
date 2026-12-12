@@ -19,6 +19,9 @@ static constexpr Choice EAGERNESSES[] = {
     {"", "server's default"}, {"low", "low: waits longest"}, {"medium", "medium"}, {"high", "high: answers soonest"},
     {"auto", "auto"}};
 
+// the first is what a device sends when nothing is chosen
+static constexpr Choice MIC_AUDIO[] = {{"converted", "converted to 24 kHz"}, {"raw", "raw, at the microphone's rate"}};
+
 static constexpr Choice EFFORTS[] = {{"", "server's default"}, {"minimal", "minimal"}, {"low", "low"},
                                      {"medium", "medium"},     {"high", "high"},       {"xhigh", "xhigh"}};
 
@@ -97,6 +100,8 @@ void advanced_fields(PageWriter &out, const Settings &settings) {
   const std::string tokens = settings.max_output_tokens > 0 ? std::to_string(settings.max_output_tokens) : "";
   out.raw("<details><summary>Advanced</summary>");
   prompt_field(out, settings);
+  select_input(out, "mic_audio", "Audio sent to the server", MIC_AUDIO, std::size(MIC_AUDIO), settings.mic_audio);
+  hint(out, "OpenAI takes only 24 kHz.");
   input(out, "transcription_model", "Transcription model", settings.transcription_model, NAME_FIELD,
         "Writes out what you said. OpenAI needs it for a language.");
   input(out, "language", "Language", settings.language, NAME_FIELD, "Of what you say, such as en.");

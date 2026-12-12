@@ -40,6 +40,7 @@ realtime:
   # voice: marin  # names are the server's own: OpenAI's, or such as af_heart for Kokoro on modelship
   # transcription_model: gpt-4o-mini-transcribe  # OpenAI's; modelship transcribes with its pipeline's
   # language: en  # OpenAI takes it only with a transcription_model
+  # mic_audio: raw  # the microphone's audio as it is, which modelship takes; OpenAI takes only the converted 24 kHz
   # speed: 1.0
   # max_output_tokens: 1000
   # reasoning_effort: low

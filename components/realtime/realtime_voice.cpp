@@ -15,12 +15,12 @@ static constexpr float REPLY_BYTES_PER_SECOND = 2.0f * ::realtime::REPLY_RATE;
 
 void RealtimeVoice::configure(const ::realtime::Settings &settings) {
   this->settings_ = settings;
-  this->target_ = ::realtime::make_target(this->settings_, ::realtime::REPLY_RATE);
+  this->target_ = ::realtime::make_target(this->settings_, this->mic_->get_audio_stream_info().get_sample_rate());
   this->conversation_.settings_changed();
 }
 
 void RealtimeVoice::setup() {
-  this->target_ = ::realtime::make_target(this->settings_, ::realtime::REPLY_RATE);
+  this->target_ = ::realtime::make_target(this->settings_, this->mic_->get_audio_stream_info().get_sample_rate());
   if (!this->client_.setup(this->mic_->get_audio_stream_info().get_sample_rate())) {
     ESP_LOGE(TAG, "Not enough memory for the audio buffers");
     this->mark_failed();

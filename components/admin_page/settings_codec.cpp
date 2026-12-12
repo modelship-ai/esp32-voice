@@ -22,6 +22,7 @@ const TextField TEXT_FIELDS[] = {
     {"voice", &Settings::voice},
     {"transcription_model", &Settings::transcription_model},
     {"language", &Settings::language},
+    {"mic_audio", &Settings::mic_audio},
     {"reasoning_effort", &Settings::reasoning_effort},
     {"turn_detection", &Settings::turn_detection},
     {"eagerness", &Settings::eagerness},

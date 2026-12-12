@@ -7,6 +7,7 @@
 #include "listing_gate.h"
 #include "realtime_json.h"
 #include "server_events.h"
+#include "session_message.h"
 #include "spoken_item.h"
 
 using namespace realtime;
@@ -25,6 +26,25 @@ static const char *const CREATED = R"({"type":"response.created","response":{"id
 static const char *const DELTA = R"({"type":"response.output_audio.delta","item_id":"item_1","delta":"AAAA"})";
 static const char *const DONE = R"({"type":"response.done","response":{"status":"completed"}})";
 static const char *const STOPPED = R"({"type":"input_audio_buffer.speech_stopped"})";
+
+static bool declares(const std::string &update, const char *way, uint32_t rate) {
+  const std::string format = std::string("\"") + way + "\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":" +
+                             std::to_string(rate) + "}";
+  return update.find(format) != std::string::npos;
+}
+
+static void the_microphone_is_declared_at_the_rate_it_is_sent() {
+  Settings settings;  // nothing chosen: converted
+  Target target = make_target(settings, 16000);
+  assert(target.input_rate == REPLY_RATE && declares(target.session_update, "input", REPLY_RATE));
+  assert(declares(target.session_update, "output", REPLY_RATE));
+  settings.mic_audio = "converted";
+  assert(input_rate(settings, 16000) == REPLY_RATE);
+  settings.mic_audio = "raw";
+  target = make_target(settings, 16000);
+  assert(target.input_rate == 16000 && declares(target.session_update, "input", 16000));
+  assert(declares(target.session_update, "output", REPLY_RATE));  // the reply is the speaker's
+}
 
 static void turns_own_their_responses() {
   TurnTracker turns;
@@ -207,6 +227,7 @@ static void audio_and_truncation() {
 }
 
 int main() {
+  the_microphone_is_declared_at_the_rate_it_is_sent();
   turns_own_their_responses();
   tool_calls();
   tool_listing_events();

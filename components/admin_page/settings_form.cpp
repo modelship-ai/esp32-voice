@@ -57,6 +57,9 @@ std::string check(const Settings &settings) {
     return "An API key has no spaces or special characters.";
   if (settings.instructions.size() > INSTRUCTIONS_BYTES)
     return "The system prompt is too long.";
+  const std::string &mic_audio = settings.mic_audio;
+  if (!mic_audio.empty() && mic_audio != "converted" && mic_audio != "raw")
+    return "Pick the audio sent to the server from the list.";
   const std::string &effort = settings.reasoning_effort;
   if (!effort.empty() && effort != "minimal" && effort != "low" && effort != "medium" && effort != "high" &&
       effort != "xhigh")
@@ -84,6 +87,7 @@ std::string apply_settings_form(const Fields &fields, const Settings &current, S
   out.voice = trimmed(field(fields, "voice"));
   out.transcription_model = trimmed(field(fields, "transcription_model"));
   out.language = trimmed(field(fields, "language"));
+  out.mic_audio = trimmed(field(fields, "mic_audio"));
   out.reasoning_effort = trimmed(field(fields, "reasoning_effort"));
   out.turn_detection = trimmed(field(fields, "turn_detection"));
   choose_turn_detection(out);
