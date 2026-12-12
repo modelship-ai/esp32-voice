@@ -12,8 +12,15 @@ namespace realtime {
 class TurnTracker {
  public:
   // Owner: starts a turn, or abandons the current one's response.
-  void advance() { this->turn_++; }
+  void advance() {
+    this->turn_++;
+    this->chained_ = false;
+  }
   uint32_t turn() const { return this->turn_.load(); }
+
+  // Owner: the turn's next response is asked for after tool calls: it goes on with the reply of the one before.
+  void chain() { this->chained_ = true; }
+  bool chained() const { return this->chained_.load(); }
 
   // The current turn's audio has ended: a response that begins now is its answer.
   void heard() { this->heard_ = this->turn_.load(); }
@@ -30,6 +37,7 @@ class TurnTracker {
   std::atomic<uint32_t> turn_{0};
   std::atomic<uint32_t> heard_{0};
   std::atomic<uint32_t> response_{0};
+  std::atomic<bool> chained_{false};
 };
 
 }  // namespace realtime

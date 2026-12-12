@@ -42,6 +42,7 @@ class ConversationHost {
   virtual void close() = 0;
   virtual void clear_input() = 0;  // drops what the server has heard and not taken
   virtual void commit_turn() = 0;  // ends the turn for the server and asks for the answer
+  virtual void continue_turn() = 0;  // after tool calls: asks for the response that goes on with what they returned
   virtual uint32_t quiet_ms() = 0;  // since the server was last heard from
   virtual bool reply_waiting() = 0;  // whether reply audio has arrived and is not yet played
 
@@ -112,6 +113,10 @@ class Conversation {
   // detail: what the server or the connection said, kept for last_problem().
   void finish(const char *why, bool failed, const char *detail = nullptr);
   void on_disconnected(const Event &event);
+  // The server ran tool calls: the turn waits for them, then asks for the response that goes on.
+  void tool_calls(const Event &event);
+  // Whether audio that last moved at progress_ms is of the response asked for after the last tool calls, or of none.
+  bool after_tools(uint32_t progress_ms) const;
 
   ConversationHost &host_;
   std::atomic<State> state_{State::IDLE};
@@ -130,6 +135,9 @@ class Conversation {
   bool cut_short_{false};      // the reply, because the connection was lost
   bool asked_{false};          // the reply ends with a question
   bool unasked_{false};        // the turn began by itself, after a reply
+  bool tools_pending_{false};  // tool calls are running
+  uint32_t tool_rounds_{0};    // how often the turn went on after tool calls
+  uint32_t tools_done_ms_{0};  // when it last did; no audio before that is of the response asked for then
 
   // the connection's
   bool follow_up_{false};

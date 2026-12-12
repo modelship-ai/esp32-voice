@@ -1,6 +1,12 @@
 #include "realtime_client.h"
 
+#include <esp_log.h>
+
+#include "clock.h"
+
 namespace realtime {
+
+static const char *const TAG = "realtime.client";
 
 bool Client::setup(uint32_t mic_rate) {
   this->lock_ = xSemaphoreCreateMutex();
@@ -39,6 +45,11 @@ void Client::commit_turn() {
   this->uplink_.queue_event(response_message());
 }
 
+void Client::continue_turn() {
+  this->turns_.chain();
+  this->uplink_.queue_event(response_message());
+}
+
 void Client::interrupt(uint32_t played_bytes, bool complete) {
   const std::string truncation = this->downlink_.truncate_after(played_bytes);
   this->turns_.advance();  // from here the response is no turn's, so the rest of it is dropped
@@ -70,10 +81,27 @@ void Client::switch_to(uint32_t connection) {
     return;
   }
   this->uplink_.new_connection();
+  this->listing_.begin(now_ms());
+  this->listing_logged_ = false;
   xSemaphoreTake(this->lock_, portMAX_DELAY);
   this->target_ = this->next_target_;
   xSemaphoreGive(this->lock_);
   this->connection_.open(this->target_);
+}
+
+bool Client::tools_listed() {
+  const uint32_t now = now_ms();
+  const ListingGate::Wait wait = this->listing_.check(now);
+  if (wait == ListingGate::Wait::WAITING)
+    return false;
+  if (!this->listing_logged_) {
+    static const char *const HOW[] = {"", "the server listed its tools", "the server lists no tools",
+                                      "gave up waiting for the server's tools"};
+    ESP_LOGI(TAG, "Sending after %u ms: %s", static_cast<unsigned>(this->listing_.waited_ms(now)),
+             HOW[static_cast<uint8_t>(wait)]);
+    this->listing_logged_ = true;
+  }
+  return true;
 }
 
 void Client::task(void *arg) {
@@ -83,7 +111,7 @@ void Client::task(void *arg) {
     if (wanted != self->current_)
       self->switch_to(wanted);
     else if (self->connection_.connected())
-      self->uplink_.send_next(self->connection_, self->target_.session_update);
+      self->uplink_.send_next(self->connection_, self->target_.session_update, self->tools_listed());
     // catch up without pausing while more than a chunk waits
     vTaskDelay(self->connection_.connected() && self->uplink_.behind() ? 1 : pdMS_TO_TICKS(10));
   }

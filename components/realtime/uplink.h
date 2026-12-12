@@ -35,8 +35,9 @@ class Uplink {
 
   // Sending task: the connection is a new one, which hears the settings first.
   void new_connection();
-  // Sending task: sends the next thing waiting, if any.
-  void send_next(Connection &connection, const std::string &session_update);
+  // Sending task: sends the next thing waiting, if any. The settings go at once; everything else waits for ready,
+  // which is whether the server is done listing its tools.
+  void send_next(Connection &connection, const std::string &session_update, bool ready);
   // Sending task: whether more than one piece of audio waits.
   bool behind() const { return this->mic_.waiting() >= this->chunk_bytes_; }
 

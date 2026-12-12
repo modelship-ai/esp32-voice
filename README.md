@@ -5,8 +5,9 @@ Voice assistant firmware for ESP32 boards that talks straight to a Realtime API 
 same `/v1/realtime`. No Home Assistant is involved. It is built on [ESPHome](https://esphome.io).
 
 **State: trial.** It listens for a wake word, answers out loud and remembers the conversation for a few minutes; it can
-also listen for a follow-up without the wake word. It is set up from a phone. It has no tools, so it can talk but can't
-control anything.
+also listen for a follow-up without the wake word. It is set up from a phone. It has no tools of its own, but when the
+server runs tools for it, as modelship does with MCP servers, the device waits for them and the model goes on with what
+they returned, so it can control things through the server.
 
 ## Boards
 

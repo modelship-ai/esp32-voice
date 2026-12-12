@@ -38,6 +38,7 @@ struct Device : realtime::ConversationHost {
   void close() override { this->done.push_back("close"); }
   void clear_input() override { this->done.push_back("clear_input"); }
   void commit_turn() override { this->done.push_back("commit_turn"); }
+  void continue_turn() override { this->done.push_back("continue_turn"); }
   uint32_t quiet_ms() override { return this->quiet; }
   bool reply_waiting() override { return this->waiting; }
   void listen(bool on) override { this->listening = on; }
@@ -403,6 +404,82 @@ static void failures() {
   }
 }
 
+static void tool_calls() {
+  current = "tool calls";
+  {
+    Run run;
+    run.start();
+    run.send(EventKind::SPEECH_STARTED);
+    run.send(EventKind::SPEECH_STOPPED);
+    run.device.done.clear();
+    run.send(EventKind::TOOLS_STARTED, "a_tool {}");
+    check(run.is(State::THINKING) && run.device.did({}), "waits for the tool to run");
+    run.wait(20000);
+    check(run.is(State::THINKING), "tools may take a while");
+    run.send(EventKind::TOOLS_DONE);
+    check(run.is(State::THINKING) && run.device.did({"continue_turn"}), "asks for the next response when they end");
+    run.send(EventKind::ASSISTANT_TRANSCRIPT, "Done.");
+    run.talk.playback({true, false, run.device.now});
+    check(run.is(State::SPEAKING), "speaks once its audio plays");
+    run.hear_it();
+    check(run.is(State::FOLLOWING), "and the turn ends as any other");
+  }
+  {
+    Run run;
+    run.start(), run.ask();  // said something before calling the tool
+    run.send(EventKind::TOOLS_STARTED, "a_tool {}");
+    run.wait(15000);
+    run.talk.playback({true, false, 1000});  // nothing has played for a while
+    check(run.is(State::SPEAKING), "a stall is not judged while a tool runs");
+    run.send(EventKind::TOOLS_DONE);
+    check(run.is(State::THINKING), "thinking again once they end");
+    run.talk.playback({true, false, 1000});
+    check(run.is(State::THINKING), "the first reply's audio is not the next one's");
+    run.wait(5000);
+    run.talk.playback({true, false, run.device.now});
+    check(run.is(State::SPEAKING), "speaking when the next one's plays");
+    run.hear_it();
+    check(run.is(State::FOLLOWING), "and then it is over");
+  }
+  {
+    Run run;
+    run.start(), run.ask();
+    run.device.done.clear();
+    run.send(EventKind::TOOLS_DONE);  // the calls ended before the response was seen to be done
+    check(run.is(State::THINKING) && run.device.did({"continue_turn"}), "goes on all the same");
+  }
+  {
+    Run run;
+    run.start();
+    run.send(EventKind::SPEECH_STARTED);
+    run.send(EventKind::SPEECH_STOPPED);
+    for (int round = 0; round < 5; round++) {
+      run.send(EventKind::TOOLS_STARTED, "a_tool {}");
+      run.send(EventKind::TOOLS_DONE);
+    }
+    check(run.is(State::THINKING), "five rounds are allowed");
+    run.send(EventKind::TOOLS_STARTED, "a_tool {}");
+    run.send(EventKind::TOOLS_DONE);
+    check(run.is(State::IDLE) && run.device.shown == "error", "a sixth ends the turn as a failure");
+  }
+  {
+    Run run;
+    run.start();
+    run.send(EventKind::SPEECH_STARTED);
+    run.send(EventKind::SPEECH_STOPPED);
+    run.send(EventKind::TOOLS_STARTED, "a_tool {}");
+    run.wait(30100);
+    check(run.is(State::IDLE) && run.device.shown == "error", "a tool that never ends is a failure");
+  }
+  {
+    Run run;
+    run.start();
+    run.device.done.clear();
+    run.send(EventKind::TOOLS_DONE);  // of a turn that was given up
+    check(run.is(State::LISTENING) && run.device.did({}), "calls of another turn are ignored");
+  }
+}
+
 static void clock_wraps() {
   current = "the clock wrapping";
   Run run;
@@ -422,6 +499,7 @@ int main() {
   wake_word();
   silence_and_long_speech();
   failures();
+  tool_calls();
   clock_wraps();
   if (failed == 0)
     std::puts("conversation: ok");

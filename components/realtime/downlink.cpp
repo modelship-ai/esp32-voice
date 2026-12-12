@@ -1,10 +1,13 @@
 #include "downlink.h"
 
+#include <cstring>
+
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <freertos/task.h>
 #include <mbedtls/base64.h>
 
+#include "clock.h"
 #include "realtime_json.h"
 #include "server_events.h"
 
@@ -62,29 +65,44 @@ std::string Downlink::truncate_after(uint32_t played_bytes) {
   return event;
 }
 
-void Downlink::report(EventKind kind, const char *value, bool question) {
+void Downlink::report(EventKind kind, const char *value, bool question, const char *detail) {
   Event event;
   event.kind = kind;
   event.connection = this->current_;
   event.question = question;
   copy_string(value, event.text, sizeof(event.text));
+  const size_t used = std::strlen(event.text);
+  if (detail != nullptr && used + 2 < sizeof(event.text)) {
+    event.text[used] = ' ';
+    copy_string(detail, event.text + used + 1, sizeof(event.text) - used - 1);
+  }
   xQueueSend(this->events_, &event, 0);
 }
 
 void Downlink::take(char *message) {
-  const ServerEvent event = read_server_event(message, this->turns_);
+  const ServerEvent event = read_server_event(message, this->turns_, this->calls_);
   switch (event.kind) {
     case ServerEvent::Kind::NOTHING:
       break;
     case ServerEvent::Kind::REPORT:
-      this->report(event.report, event.value, event.question);
+      this->report(event.report, event.value, event.question, event.detail);
       break;
     case ServerEvent::Kind::REPLY_BEGAN:
-      this->reply_starts_at_ = this->reply_.mark();  // before the reader may look for it
+      if (!this->turns_.chained())  // a response after tool calls goes on with the reply, what it held included
+        this->reply_starts_at_ = this->reply_.mark();  // before the reader may look for it
       this->turns_.begin_response();
       break;
     case ServerEvent::Kind::REPLY_AUDIO:
       this->store_audio(message, const_cast<char *>(event.value));
+      break;
+    case ServerEvent::Kind::SESSION_CREATED:
+      this->listing_.session_created(now_ms());
+      break;
+    case ServerEvent::Kind::LISTING_BEGAN:
+      this->listing_.listing_began();
+      break;
+    case ServerEvent::Kind::LISTING_ENDED:
+      this->listing_.listing_ended();
       break;
     case ServerEvent::Kind::NOT_TAKEN: {
       char why[160];
