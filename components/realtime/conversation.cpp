@@ -8,6 +8,8 @@ static constexpr uint32_t SPEECH_MS = 35000;     // then the device ends the tur
 static constexpr uint32_t ANSWER_MS = 30000;     // turn ended, no reply to play yet
 static constexpr uint32_t UNHEARD_MS = 5000;     // no words heard: a server may not answer that
 static constexpr uint32_t STALL_MS = 10000;      // speaking, and no audio moved
+static constexpr uint32_t TOOLS_MS = 30000;      // tool calls running, none of the server's reports yet
+static constexpr uint32_t MAX_TOOL_ROUNDS = 5;   // a model that keeps calling tools is cut off
 static constexpr uint32_t ASKED_MS = 8000;       // listening again after a question
 static constexpr uint32_t FOLLOW_MS = 4000;      // and after anything else
 static constexpr uint32_t QUIET_MS = 40000;      // a kept connection unheard from this long is gone; pings go every 15 s
@@ -60,6 +62,8 @@ void Conversation::new_turn() {
   this->speech_stopped_ms_ = 0;
   this->speaking_ = this->response_done_ = this->reply_over_ = false;
   this->unheard_ = this->cut_short_ = this->asked_ = this->unasked_ = false;
+  this->tools_pending_ = false;
+  this->tool_rounds_ = this->tools_done_ms_ = 0;
   this->host_.new_reply();
 }
 
@@ -142,7 +146,7 @@ void Conversation::tick() {
 }
 
 void Conversation::playback(const Playback &playback) {
-  if (!this->replying())
+  if (!this->replying() || this->tools_pending_)
     return;
   if (playback.done) {
     this->reply_over_ = true;
@@ -161,7 +165,8 @@ void Conversation::playback(const Playback &playback) {
     }
     return;
   }
-  if (playback.started) {
+  // after tool calls the turn is thinking until the audio of the response asked for them begins
+  if (playback.started && this->after_tools(playback.progress_ms)) {
     this->enter(State::SPEAKING, STALL_MS);
     this->deadline_ = playback.progress_ms;
   }
@@ -212,6 +217,10 @@ void Conversation::handle(const Event &event) {
     case EventKind::RESPONSE_DONE:
       this->response_done_ = true;  // the turn ends once it has been played
       break;
+    case EventKind::TOOLS_STARTED:
+    case EventKind::TOOLS_DONE:
+      this->tool_calls(event);
+      break;
     case EventKind::ERROR:
       this->host_.warn(std::string("Server error: ") + event.text);
       if (this->state_ == State::FOLLOWING) {
@@ -225,6 +234,31 @@ void Conversation::handle(const Event &event) {
       this->on_disconnected(event);
       break;
   }
+}
+
+bool Conversation::after_tools(uint32_t progress_ms) const {
+  return this->tool_rounds_ == 0 || static_cast<int32_t>(progress_ms - this->tools_done_ms_) >= 0;
+}
+
+void Conversation::tool_calls(const Event &event) {
+  if (!this->replying())
+    return;  // an earlier turn's
+  if (event.text[0] != '\0')
+    this->host_.info(std::string("Tool call: ") + event.text);
+  if (event.kind == EventKind::TOOLS_STARTED) {
+    this->tools_pending_ = true;
+    this->enter(this->state_, TOOLS_MS);  // what was said before the calls goes on playing
+    return;
+  }
+  this->tools_pending_ = false;
+  if (++this->tool_rounds_ > MAX_TOOL_ROUNDS) {
+    this->host_.warn("The model kept calling tools; ending the turn");
+    this->finish("too many tool calls", true);
+    return;
+  }
+  this->tools_done_ms_ = this->host_.now_ms();
+  this->host_.continue_turn();
+  this->enter(State::THINKING, ANSWER_MS);
 }
 
 void Conversation::on_disconnected(const Event &event) {

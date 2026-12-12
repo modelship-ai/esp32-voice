@@ -66,11 +66,13 @@ void Uplink::new_connection() {
   this->configured_ = false;
 }
 
-void Uplink::send_next(Connection &connection, const std::string &session_update) {
+void Uplink::send_next(Connection &connection, const std::string &session_update, bool ready) {
   if (!this->configured_) {
     this->configured_ = connection.send(session_update.data(), session_update.size());
     return;
   }
+  if (!ready)
+    return;  // it waits in order
   char queued[EVENT_BYTES];
   if (xQueueReceive(this->events_, queued, 0) == pdTRUE) {
     connection.send(queued, std::strlen(queued));

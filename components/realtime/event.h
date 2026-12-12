@@ -15,7 +15,9 @@ enum class EventKind : uint8_t {
   SPEECH_STOPPED,
   USER_TRANSCRIPT,       // text: what the server heard
   ASSISTANT_TRANSCRIPT,  // text: what it answered
-  RESPONSE_DONE,
+  RESPONSE_DONE,         // the turn's last response is done: no tool call is left to run
+  TOOLS_STARTED,         // a response ended with tool calls to run; text: the first one's name and arguments
+  TOOLS_DONE,            // they have all ended: the model is to go on with what they returned
   ERROR,                 // text: the server's message; also a response that failed
 };
 

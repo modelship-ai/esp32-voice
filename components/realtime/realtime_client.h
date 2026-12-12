@@ -17,6 +17,7 @@
 #include "connection.h"
 #include "downlink.h"
 #include "event.h"
+#include "listing_gate.h"
 #include "session_message.h"
 #include "turn_tracker.h"
 #include "uplink.h"
@@ -43,6 +44,8 @@ class Client : protected Connection::Listener {
   void next_turn();
   // Ends the turn with what was sent and asks for its answer, for speech the server has not ended.
   void commit_turn();
+  // After tool calls: asks for the turn's next response, which goes on with the reply so far.
+  void continue_turn();
   // Stops the turn's reply after the first played_bytes of it were heard: cancels it unless complete, and tells
   // the server where the listener stopped. Nothing more of it arrives.
   void interrupt(uint32_t played_bytes, bool complete);
@@ -69,6 +72,8 @@ class Client : protected Connection::Listener {
   static void task(void *arg);
   // the sending task only
   void switch_to(uint32_t connection);
+  // Whether what waits may go: false while the server lists its tools. Logs how the wait ended, once.
+  bool tools_listed();
 
   // The owner says which connection it wants; the task follows.
   uint32_t connections_{0};            // the owner's count
@@ -79,9 +84,11 @@ class Client : protected Connection::Listener {
   SemaphoreHandle_t lock_{nullptr};
 
   TurnTracker turns_;
+  ListingGate listing_;
+  bool listing_logged_{false};  // the sending task's: this connection's wait was logged
   Connection connection_;
   Uplink uplink_{turns_};
-  Downlink downlink_{turns_, wanted_, current_};
+  Downlink downlink_{turns_, listing_, wanted_, current_};
 };
 
 }  // namespace realtime

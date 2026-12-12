@@ -34,14 +34,20 @@ inline bool string_is(const char *value, const char *expected) {
   return std::strncmp(value, expected, len) == 0 && value[len] == '"';
 }
 
-// Whether any "key" in msg has the string value expected.
-inline bool has_value(const char *msg, const char *quoted_key, const char *expected) {
+// How many "key"s in msg have the string value expected.
+inline size_t count_values(const char *msg, const char *quoted_key, const char *expected) {
   const size_t key_len = std::strlen(quoted_key);
+  size_t count = 0;
   for (const char *p = std::strstr(msg, quoted_key); p != nullptr; p = std::strstr(p + key_len, quoted_key)) {
     if (string_is(string_value(p, quoted_key), expected))
-      return true;
+      count++;
   }
-  return false;
+  return count;
+}
+
+// Whether any "key" in msg has the string value expected.
+inline bool has_value(const char *msg, const char *quoted_key, const char *expected) {
+  return count_values(msg, quoted_key, expected) > 0;
 }
 
 // Whether the string starting at value ends in a question mark, closing quotes and brackets aside.

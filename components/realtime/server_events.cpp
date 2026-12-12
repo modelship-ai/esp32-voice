@@ -9,18 +9,31 @@ namespace realtime {
 
 namespace {
 
-ServerEvent report(EventKind kind, const char *value = nullptr, bool question = false) {
-  return {ServerEvent::Kind::REPORT, kind, value, question};
+ServerEvent report(EventKind kind, const char *value = nullptr, bool question = false,
+                   const char *detail = nullptr) {
+  return {ServerEvent::Kind::REPORT, kind, value, detail, question};
 }
 
 ServerEvent of_kind(ServerEvent::Kind kind, const char *value = nullptr) {
-  return {kind, EventKind::ERROR, value, false};
+  return {kind, EventKind::ERROR, value, nullptr, false};
+}
+
+// The end of a response that holds tool calls: the first call's name and arguments, for the log. The server runs
+// them after the response is done, so they have usually not ended yet.
+ServerEvent tool_calls(const char *message, bool all_ended) {
+  const char *call = std::strstr(message, "\"mcp_call\"");
+  const EventKind kind = all_ended ? EventKind::TOOLS_DONE : EventKind::TOOLS_STARTED;
+  return report(kind, string_value(call, "\"name\""), false, string_value(call, "\"arguments\""));
 }
 
 // An event of a response, taken only while that response is the current turn's.
-ServerEvent response_event(const char *type, const char *message, const TurnTracker &turns) {
-  if (string_is(type, "response.created"))
-    return turns.awaiting() ? of_kind(ServerEvent::Kind::REPLY_BEGAN) : ServerEvent{};
+ServerEvent response_event(const char *type, const char *message, const TurnTracker &turns, CallTracker &calls) {
+  if (string_is(type, "response.created")) {
+    if (!turns.awaiting())
+      return {};
+    calls.begin();
+    return of_kind(ServerEvent::Kind::REPLY_BEGAN);
+  }
   if (!turns.answering())
     return {};
   if (string_is(type, "response.output_audio.delta"))
@@ -29,23 +42,35 @@ ServerEvent response_event(const char *type, const char *message, const TurnTrac
     const char *transcript = string_value(message, "\"transcript\"");
     return report(EventKind::ASSISTANT_TRANSCRIPT, transcript, ends_with_question(transcript));
   }
+  if (string_is(type, "response.mcp_call.completed") || string_is(type, "response.mcp_call.failed"))
+    return calls.ended() ? report(EventKind::TOOLS_DONE) : ServerEvent{};
   if (string_is(type, "response.done")) {
-    if (!has_value(message, "\"status\"", "failed"))
+    if (has_value(message, "\"status\"", "failed")) {
+      const char *why = string_value(message, "\"message\"");
+      return report(EventKind::ERROR, why != nullptr ? why : string_value(message, "\"code\""));
+    }
+    const size_t held = count_values(message, "\"type\"", "mcp_call");
+    if (held == 0)
       return report(EventKind::RESPONSE_DONE);
-    const char *why = string_value(message, "\"message\"");
-    return report(EventKind::ERROR, why != nullptr ? why : string_value(message, "\"code\""));
+    return tool_calls(message, calls.responded(static_cast<uint32_t>(held)));
   }
   return {};
 }
 
 }  // namespace
 
-ServerEvent read_server_event(const char *message, TurnTracker &turns) {
+ServerEvent read_server_event(const char *message, TurnTracker &turns, CallTracker &calls) {
   const char *type = string_value(message, "\"type\"");
   if (type == nullptr)
     return {};
   if (std::strncmp(type, "response.", 9) == 0)
-    return response_event(type, message, turns);
+    return response_event(type, message, turns, calls);
+  if (string_is(type, "session.created"))
+    return of_kind(ServerEvent::Kind::SESSION_CREATED);
+  if (string_is(type, "mcp_list_tools.in_progress"))
+    return of_kind(ServerEvent::Kind::LISTING_BEGAN);
+  if (string_is(type, "mcp_list_tools.completed") || string_is(type, "mcp_list_tools.failed"))
+    return of_kind(ServerEvent::Kind::LISTING_ENDED);
   if (string_is(type, "input_audio_buffer.speech_started"))
     return report(EventKind::SPEECH_STARTED);
   if (string_is(type, "input_audio_buffer.speech_stopped")) {

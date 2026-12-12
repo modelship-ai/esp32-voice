@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 
+#include "listing_gate.h"
 #include "realtime_json.h"
 #include "server_events.h"
 #include "spoken_item.h"
@@ -11,8 +12,10 @@
 using namespace realtime;
 using Kind = ServerEvent::Kind;
 
+static CallTracker calls;
+
 static ServerEvent read(const char *message, TurnTracker &turns) {
-  const ServerEvent event = read_server_event(message, turns);
+  const ServerEvent event = read_server_event(message, turns, calls);
   if (event.kind == Kind::REPLY_BEGAN)
     turns.begin_response();  // as the receiving side does
   return event;
@@ -44,6 +47,95 @@ static void turns_own_their_responses() {
   turns.advance();
   turns.heard();  // the device ended the turn itself
   assert(read(CREATED, turns).kind == Kind::REPLY_BEGAN);
+}
+
+static const char *const CALLS_DONE = R"({"type":"response.done","response":{"status":"completed","output":[
+  {"type":"message","role":"assistant"},
+  {"type":"mcp_call","id":"call_1","server_label":"home","name":"intent__HassTurnOn","arguments":"{\"area\":\"Living Room\"}"},
+  {"type":"mcp_call","id":"call_2","server_label":"home","name":"other","arguments":"{}"}]}})";
+static const char *const CALL_ENDED = R"({"type":"response.mcp_call.completed","item_id":"call_1"})";
+static const char *const CALL_FAILED = R"({"type":"response.mcp_call.failed","item_id":"call_2"})";
+
+static void tool_calls() {
+  TurnTracker turns;
+  turns.advance();
+  read(STOPPED, turns);
+  read(CREATED, turns);
+  // a response that holds calls is not the end of the turn; the server runs them afterwards
+  const ServerEvent started = read(CALLS_DONE, turns);
+  assert(started.kind == Kind::REPORT && started.report == EventKind::TOOLS_STARTED);
+  assert(std::strncmp(started.value, "intent__HassTurnOn\"", 19) == 0);
+  assert(std::strncmp(started.detail, R"({\"area\":)", 10) == 0);  // as the server wrote it, escaped
+  assert(read(CALL_ENDED, turns).kind == Kind::NOTHING);  // one of two
+  assert(read(CALL_FAILED, turns).report == EventKind::TOOLS_DONE);  // a failed call ends too
+
+  // the next response goes on with the reply, and the turn ends with one that holds no call
+  turns.chain();
+  assert(read(CREATED, turns).kind == Kind::REPLY_BEGAN && turns.chained());
+  assert(read(DONE, turns).report == EventKind::RESPONSE_DONE);
+
+  // the calls may end before the response is heard to be done
+  read(CREATED, turns);
+  assert(read(CALL_ENDED, turns).kind == Kind::NOTHING);
+  assert(read(CALL_FAILED, turns).kind == Kind::NOTHING);
+  assert(read(CALLS_DONE, turns).report == EventKind::TOOLS_DONE);
+
+  // calls of a response nobody waits for any more are no one's
+  turns.advance();
+  assert(!turns.chained());
+  assert(read(CALLS_DONE, turns).kind == Kind::NOTHING);
+  assert(read(CALL_ENDED, turns).kind == Kind::NOTHING);
+}
+
+static void tool_listing_events() {
+  TurnTracker turns;
+  assert(read(R"({"type":"session.created","session":{"id":"sess_1"}})", turns).kind == Kind::SESSION_CREATED);
+  assert(read(R"({"type":"mcp_list_tools.in_progress","item_id":"mcp_1"})", turns).kind == Kind::LISTING_BEGAN);
+  assert(read(R"({"type":"mcp_list_tools.completed","item_id":"mcp_1"})", turns).kind == Kind::LISTING_ENDED);
+  assert(read(R"({"type":"mcp_list_tools.failed","item_id":"mcp_2"})", turns).kind == Kind::LISTING_ENDED);
+  // the listing is also an item of the conversation; the device has no use for that event
+  assert(read(R"({"type":"conversation.item.added","item":{"type":"mcp_list_tools"}})", turns).kind == Kind::NOTHING);
+}
+
+static void tools_are_waited_for() {
+  using Wait = ListingGate::Wait;
+  ListingGate gate;
+
+  // a server that lists: the audio goes once every listing ended
+  gate.begin(1000);
+  assert(gate.check(1000) == Wait::WAITING);
+  gate.session_created(1100);
+  gate.listing_began();
+  gate.listing_began();
+  assert(gate.check(1500) == Wait::WAITING);  // longer than a server that lists nothing is waited for
+  gate.listing_ended();
+  assert(gate.check(1600) == Wait::WAITING);  // one of two
+  gate.listing_ended();
+  assert(gate.check(1700) == Wait::LISTED && gate.waited_ms(1700) == 700);
+  assert(gate.check(9000) == Wait::LISTED);  // once it may, it may
+
+  // a server that lists nothing: a moment after session.created
+  gate.begin(5000);
+  gate.session_created(5100);
+  assert(gate.check(5100 + ListingGate::ANNOUNCE_MS - 1) == Wait::WAITING);
+  assert(gate.check(5100 + ListingGate::ANNOUNCE_MS) == Wait::NONE);
+
+  // a listing announced inside that moment is waited for, however long it takes up to the limit
+  gate.begin(8000);
+  gate.session_created(8100);
+  gate.listing_began();
+  assert(gate.check(8100 + ListingGate::ANNOUNCE_MS) == Wait::WAITING);
+  assert(gate.check(8000 + ListingGate::GIVE_UP_MS - 1) == Wait::WAITING);
+  assert(gate.check(8000 + ListingGate::GIVE_UP_MS) == Wait::GAVE_UP);
+
+  // no session.created at all: the limit still ends the wait, across the clock's wrap
+  gate.begin(0xFFFFFF00u);
+  assert(gate.check(0xFFFFFF00u + 100) == Wait::WAITING);
+  assert(gate.check(0xFFFFFF00u + ListingGate::GIVE_UP_MS) == Wait::GAVE_UP);
+
+  // a new connection starts over: what the last one saw does not count
+  gate.begin(20000);
+  assert(gate.check(20000) == Wait::WAITING);
 }
 
 static void errors() {
@@ -98,6 +190,9 @@ static void audio_and_truncation() {
 
 int main() {
   turns_own_their_responses();
+  tool_calls();
+  tool_listing_events();
+  tools_are_waited_for();
   errors();
   answers();
   audio_and_truncation();

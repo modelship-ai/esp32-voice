@@ -13,7 +13,9 @@
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 
+#include "call_tracker.h"
 #include "event.h"
+#include "listing_gate.h"
 #include "marked_ring.h"
 #include "spoken_item.h"
 #include "turn_tracker.h"
@@ -23,8 +25,10 @@ namespace realtime {
 class Downlink {
  public:
   // wanted and current: the connection the owner wants and the one there is. Audio for another is not waited for.
-  Downlink(TurnTracker &turns, const std::atomic<uint32_t> &wanted, const std::atomic<uint32_t> &current)
-      : turns_(turns), wanted_(wanted), current_(current) {}
+  // listing is told what the server says of listing its tools.
+  Downlink(TurnTracker &turns, ListingGate &listing, const std::atomic<uint32_t> &wanted,
+           const std::atomic<uint32_t> &current)
+      : turns_(turns), listing_(listing), wanted_(wanted), current_(current) {}
   // False when memory runs out.
   bool setup();
 
@@ -39,8 +43,8 @@ class Downlink {
   std::string truncate_after(uint32_t played_bytes);
   uint32_t reply_bytes() const { return this->reply_bytes_; }
 
-  // Receiving task: queues an event of the connection there is.
-  void report(EventKind kind, const char *value = nullptr, bool question = false);
+  // Receiving task: queues an event of the connection there is. detail follows value in its text.
+  void report(EventKind kind, const char *value = nullptr, bool question = false, const char *detail = nullptr);
   // Receiving task: takes one whole server event, which it may write over.
   void take(char *message);
 
@@ -49,6 +53,8 @@ class Downlink {
   void store_audio(const char *message, char *base64);
 
   TurnTracker &turns_;
+  ListingGate &listing_;
+  CallTracker calls_;  // the receiving task's
   const std::atomic<uint32_t> &wanted_;
   const std::atomic<uint32_t> &current_;
   MarkedRing reply_;  // written by the receiving task, read by the owner
