@@ -66,7 +66,8 @@ while the ring is dim blue to make it forget the conversation at once.
 ## The settings page
 
 - **Settings:** server, model, API key, the wake word, the voice, the conversation, when your turn ends. **Advanced** holds
-  how the assistant should behave (the system prompt).
+  how the assistant should behave (the system prompt), and whether the microphone's audio is sent converted to 24 kHz
+  or raw (for a server that takes it, such as modelship).
 - **Wi-Fi:** move it to another network.
 - **Logs:** what it heard and answered, and any errors. Cleared when it restarts.
 - **Device:** change your password; firmware version.

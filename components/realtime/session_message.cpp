@@ -2,6 +2,8 @@
 
 #include <cstdio>
 
+#include "event.h"
+
 namespace realtime {
 
 namespace {
@@ -76,6 +78,10 @@ Object device_event(const char *type) {
   return event;
 }
 
+std::string pcm_format(uint32_t rate) {
+  return "{\"type\":\"audio/pcm\",\"rate\":" + std::to_string(rate) + "}";
+}
+
 // The turn detection chosen, with the fields of its kind; nothing when none is.
 std::string turn_detection(const Settings &settings) {
   if (settings.turn_detection.empty())
@@ -113,18 +119,22 @@ std::string request_headers(const Settings &settings) {
   return "Authorization: Bearer " + settings.api_key + "\r\n";
 }
 
-Target make_target(const Settings &settings, uint32_t rate) {
-  return {connect_url(settings), request_headers(settings), session_update(settings, rate)};
+Target make_target(const Settings &settings, uint32_t mic_rate) {
+  return {connect_url(settings), request_headers(settings), session_update(settings, mic_rate),
+          input_rate(settings, mic_rate)};
 }
 
-std::string session_update(const Settings &settings, uint32_t rate) {
-  const std::string format = "{\"type\":\"audio/pcm\",\"rate\":" + std::to_string(rate) + "}";
+uint32_t input_rate(const Settings &settings, uint32_t mic_rate) {
+  return settings.mic_audio == "raw" ? mic_rate : REPLY_RATE;
+}
+
+std::string session_update(const Settings &settings, uint32_t mic_rate) {
   Object input, output, audio, session;
-  input.value("format", format);
+  input.value("format", pcm_format(input_rate(settings, mic_rate)));
   input.value("transcription",
               Object().text("model", settings.transcription_model).text("language", settings.language).json());
   input.value("turn_detection", turn_detection(settings));
-  output.value("format", format).text("voice", settings.voice);
+  output.value("format", pcm_format(REPLY_RATE)).text("voice", settings.voice);
   output.value("speed", settings.speed > 0 ? decimal(settings.speed) : "");
   audio.value("input", input.json()).value("output", output.json());
   session.text("type", "realtime").text("instructions", settings.instructions);

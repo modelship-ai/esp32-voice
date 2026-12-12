@@ -12,6 +12,7 @@ CONF_INSTRUCTIONS = "instructions"
 CONF_VOICE = "voice"
 CONF_TRANSCRIPTION_MODEL = "transcription_model"
 CONF_LANGUAGE = "language"
+CONF_MIC_AUDIO = "mic_audio"
 CONF_SPEED = "speed"
 CONF_MAX_OUTPUT_TOKENS = "max_output_tokens"
 CONF_REASONING_EFFORT = "reasoning_effort"
@@ -26,6 +27,7 @@ OPTIONAL_SETTINGS = (
     CONF_VOICE,
     CONF_TRANSCRIPTION_MODEL,
     CONF_LANGUAGE,
+    CONF_MIC_AUDIO,
     CONF_SPEED,
     CONF_MAX_OUTPUT_TOKENS,
     CONF_REASONING_EFFORT,
@@ -86,6 +88,8 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_VOICE): cv.string_strict,
         cv.Optional(CONF_TRANSCRIPTION_MODEL): cv.string_strict,
         cv.Optional(CONF_LANGUAGE): cv.string_strict,
+        # the microphone's audio converted to 24 kHz, or raw at its own rate
+        cv.Optional(CONF_MIC_AUDIO): cv.one_of("converted", "raw", lower=True),
         cv.Optional(CONF_SPEED): cv.float_range(min=0.25, max=1.5),
         cv.Optional(CONF_MAX_OUTPUT_TOKENS): cv.int_range(min=1, max=4096),
         cv.Optional(CONF_REASONING_EFFORT): cv.one_of("minimal", "low", "medium", "high", "xhigh", lower=True),

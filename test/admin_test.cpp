@@ -202,11 +202,18 @@ int main() {
   for (const std::string &bad :
        {form("https://x", "", ""), form("ws://a b", "", ""), form("ws://x", "has space", ""),
         form("ws://x", "", std::string(4000, 'a')), form("ws://x", "", "", "&speed=2"),
-        form("ws://x", "", "", "&max_output_tokens=abc"), form("ws://x", "", "", "&reasoning_effort=lots")})
+        form("ws://x", "", "", "&max_output_tokens=abc"), form("ws://x", "", "", "&reasoning_effort=lots"),
+        form("ws://x", "", "", "&mic_audio=loud")})
     check(site.handle(post("/save", bad, "token2")).status == 400, "bad values are refused");
   check(device.saves == 3, "and nothing is saved");
   check(site.handle(post("/save", form("ws://x", "", std::string(3999, 'a')), "token2")).status == 303,
         "the longest prompt fits");
+
+  // the audio sent
+  check(site.handle(post("/save", form("ws://x", "", "", "&mic_audio=raw"), "token2")).status == 303 &&
+            device.saved.mic_audio == "raw" &&
+            has(text_of(site.handle(get("token2"))), "<option value=\"raw\" selected>"),
+        "raw audio is saved and shown");
 
   // taking turns
   check(site.handle(post("/save", form("ws://x", "", "", "&turn_detection=server_vad&silence_duration_ms=1200&"
@@ -456,13 +463,13 @@ int main() {
   response = site.handle(post("/logout", "", "token3"));
   check(has(response.set_cookie, "Max-Age=0") && has(text_of(site.handle(get("token3"))), "action=/login"), "log out");
 
-  // what is stored comes back as it was
   Settings full = built_in, back;
   full.api_key = "k";
   full.instructions = "two\nlines 3\nspeed 1\n";
   full.voice = "marin";
   full.transcription_model = "t";
   full.language = "en";
+  full.mic_audio = "raw";
   full.speed = 1.25f;
   full.max_output_tokens = 500;
   full.reasoning_effort = "low";
@@ -477,7 +484,7 @@ int main() {
         "the turn settings read back");
   check(admin::decode_settings(admin::encode_settings(full), back) && back.instructions == full.instructions &&
             back.server == full.server && back.model == full.model && back.api_key == "k" && back.voice == "marin" &&
-            back.transcription_model == "t" && back.language == "en" && back.speed == 1.25f &&
+            back.transcription_model == "t" && back.language == "en" && back.mic_audio == "raw" && back.speed == 1.25f &&
             back.max_output_tokens == 500 && back.reasoning_effort == "low",
         "stored settings read back");
   const std::string stored = admin::encode_settings(full);

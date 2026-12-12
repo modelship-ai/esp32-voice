@@ -15,6 +15,9 @@ struct Settings {
   std::string voice;
   std::string transcription_model;  // writes out what was said; OpenAI wants it named with a language
   std::string language;             // of the speech, for the server's transcription
+  // the rate the microphone's audio is sent at: "raw" is the microphone's own; anything else converts it to the
+  // reply's rate, which every server takes
+  std::string mic_audio;
   float speed{0};        // of the spoken reply
   int max_output_tokens{0};
   std::string reasoning_effort;

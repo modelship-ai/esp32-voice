@@ -14,15 +14,19 @@ struct Target {
   std::string url;
   std::string headers;  // of the opening request; holds the API key
   std::string session_update;
+  uint32_t input_rate;  // of the microphone's audio, as the session.update declares it
 };
 
-Target make_target(const Settings &settings, uint32_t rate);
+// mic_rate is the rate of the microphone's audio, here and below.
+Target make_target(const Settings &settings, uint32_t mic_rate);
+// The rate that audio is sent at.
+uint32_t input_rate(const Settings &settings, uint32_t mic_rate);
 // The WebSocket address: the settings' server and model.
 std::string connect_url(const Settings &settings);
 // The opening request's headers: the API key, if there is one.
 std::string request_headers(const Settings &settings);
-// The session.update event: PCM16 at rate both ways, and what the settings choose.
-std::string session_update(const Settings &settings, uint32_t rate);
+// The session.update event: PCM16 in at input_rate() and out at REPLY_RATE, and what the settings choose.
+std::string session_update(const Settings &settings, uint32_t mic_rate);
 
 // The events the device sends in a running session. Each carries DEVICE_EVENT_ID, which a server's error about it
 // quotes, so that such an error ends nothing.

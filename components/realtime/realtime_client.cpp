@@ -80,12 +80,13 @@ void Client::switch_to(uint32_t connection) {
     this->uplink_.drop_events();
     return;
   }
-  this->uplink_.new_connection();
   this->listing_.begin(now_ms());
   this->listing_logged_ = false;
   xSemaphoreTake(this->lock_, portMAX_DELAY);
   this->target_ = this->next_target_;
   xSemaphoreGive(this->lock_);
+  this->uplink_.new_connection(this->target_.input_rate);
+  ESP_LOGI(TAG, "Sending the microphone's audio at %u Hz", static_cast<unsigned>(this->target_.input_rate));
   this->connection_.open(this->target_);
 }
 
