@@ -46,6 +46,8 @@ class Client : protected Connection::Listener {
   void commit_turn();
   // After tool calls: asks for the turn's next response, which goes on with the reply so far.
   void continue_turn();
+  // The same, with tool_choice "none": the response answers with what the calls returned.
+  void continue_turn_without_tools();
   // Stops the turn's reply after the first played_bytes of it were heard: cancels it unless complete, and tells
   // the server where the listener stopped. Nothing more of it arrives.
   void interrupt(uint32_t played_bytes, bool complete);

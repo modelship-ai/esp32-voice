@@ -52,6 +52,7 @@ class RealtimeVoice : public Component, protected ::realtime::ConversationHost {
   void clear_input() override { this->client_.clear_input(); }
   void commit_turn() override { this->client_.commit_turn(); }
   void continue_turn() override { this->client_.continue_turn(); }
+  void continue_turn_without_tools() override { this->client_.continue_turn_without_tools(); }
   uint32_t quiet_ms() override { return this->client_.quiet_ms(); }
   bool reply_waiting() override { return this->client_.reply_waiting() > 0; }
   void listen(bool on) override;

@@ -209,6 +209,14 @@ static void answers() {
   assert(!ends_with_question(nullptr));
 }
 
+static void answers_without_tools() {
+  const std::string plain = response_message();
+  assert(plain.find("\"response.create\"") != std::string::npos && plain.find("tool_choice") == std::string::npos);
+  const std::string without = response_without_tools_message();
+  assert(without.find("\"type\":\"response.create\"") != std::string::npos);
+  assert(without.find("\"response\":{\"tool_choice\":\"none\"}") != std::string::npos);
+}
+
 static void audio_and_truncation() {
   char delta[] = "ab\\/cd+/==\",\"x\":1";
   const size_t len = unescape_base64(delta);
@@ -231,6 +239,7 @@ int main() {
   turns_own_their_responses();
   tool_calls();
   tool_listing_events();
+  answers_without_tools();
   tools_are_waited_for();
   errors();
   answers();

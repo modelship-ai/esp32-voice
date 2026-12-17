@@ -9,7 +9,7 @@ static constexpr uint32_t ANSWER_MS = 30000;     // turn ended, no reply to play
 static constexpr uint32_t UNHEARD_MS = 5000;     // no words heard: a server may not answer that
 static constexpr uint32_t STALL_MS = 10000;      // speaking, and no audio moved
 static constexpr uint32_t TOOLS_MS = 30000;      // tool calls running, none of the server's reports yet
-static constexpr uint32_t MAX_TOOL_ROUNDS = 5;   // a model that keeps calling tools is cut off
+static constexpr uint32_t MAX_TOOL_ROUNDS = 10;  // rounds of tool calls a turn may have; the next asks for an answer
 static constexpr uint32_t ASKED_MS = 8000;       // listening again after a question
 static constexpr uint32_t FOLLOW_MS = 4000;      // and after anything else
 static constexpr uint32_t QUIET_MS = 40000;      // a kept connection unheard from this long is gone; pings go every 15 s
@@ -64,6 +64,7 @@ void Conversation::new_turn() {
   this->unheard_ = this->cut_short_ = this->asked_ = this->unasked_ = false;
   this->tools_pending_ = false;
   this->tool_rounds_ = this->tools_done_ms_ = 0;
+  this->tools_withheld_ = false;
   this->host_.new_reply();
 }
 
@@ -251,13 +252,20 @@ void Conversation::tool_calls(const Event &event) {
     return;
   }
   this->tools_pending_ = false;
-  if (++this->tool_rounds_ > MAX_TOOL_ROUNDS) {
-    this->host_.warn("The model kept calling tools; ending the turn");
+  const bool over = ++this->tool_rounds_ > MAX_TOOL_ROUNDS;
+  if (over && this->tools_withheld_) {
+    this->host_.warn("The model called tools when it had none; ending the turn");
     this->finish("too many tool calls", true);
     return;
   }
   this->tools_done_ms_ = this->host_.now_ms();
-  this->host_.continue_turn();
+  if (over) {
+    this->host_.warn("The model kept calling tools; asking it to answer without them");
+    this->tools_withheld_ = true;
+    this->host_.continue_turn_without_tools();
+  } else {
+    this->host_.continue_turn();
+  }
   this->enter(State::THINKING, ANSWER_MS);
 }
 

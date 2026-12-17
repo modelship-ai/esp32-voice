@@ -153,6 +153,10 @@ std::string commit_message() { return device_event("input_audio_buffer.commit").
 
 std::string response_message() { return device_event("response.create").json(); }
 
+std::string response_without_tools_message() {
+  return device_event("response.create").value("response", Object().text("tool_choice", "none").json()).json();
+}
+
 std::string truncate_message(const std::string &item_id, uint32_t audio_end_ms) {
   return device_event("conversation.item.truncate")
       .text("item_id", item_id)

@@ -39,6 +39,8 @@ std::string cancel_message();
 std::string commit_message();
 // Asks for the answer to a turn the device ended.
 std::string response_message();
+// Asks for a response in which the model may call no tool, tool_choice "none".
+std::string response_without_tools_message();
 // Tells the server that only the first audio_end_ms of a spoken message was heard.
 std::string truncate_message(const std::string &item_id, uint32_t audio_end_ms);
 

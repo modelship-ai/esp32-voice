@@ -39,6 +39,7 @@ struct Device : realtime::ConversationHost {
   void clear_input() override { this->done.push_back("clear_input"); }
   void commit_turn() override { this->done.push_back("commit_turn"); }
   void continue_turn() override { this->done.push_back("continue_turn"); }
+  void continue_turn_without_tools() override { this->done.push_back("continue_turn_without_tools"); }
   uint32_t quiet_ms() override { return this->quiet; }
   bool reply_waiting() override { return this->waiting; }
   void listen(bool on) override { this->listening = on; }
@@ -453,14 +454,54 @@ static void tool_calls() {
     run.start();
     run.send(EventKind::SPEECH_STARTED);
     run.send(EventKind::SPEECH_STOPPED);
-    for (int round = 0; round < 5; round++) {
+    for (int round = 0; round < 10; round++) {
       run.send(EventKind::TOOLS_STARTED, "a_tool {}");
       run.send(EventKind::TOOLS_DONE);
     }
-    check(run.is(State::THINKING), "five rounds are allowed");
+    check(run.is(State::THINKING), "ten rounds are allowed");
+    run.device.done.clear();
     run.send(EventKind::TOOLS_STARTED, "a_tool {}");
     run.send(EventKind::TOOLS_DONE);
-    check(run.is(State::IDLE) && run.device.shown == "error", "a sixth ends the turn as a failure");
+    check(run.is(State::THINKING) && run.device.did({"continue_turn_without_tools"}),
+          "after an eleventh the model is asked to answer without tools");
+    run.send(EventKind::ASSISTANT_TRANSCRIPT, "I could not find it.");
+    run.talk.playback({true, false, run.device.now});
+    check(run.is(State::SPEAKING), "and that answer is spoken");
+    run.hear_it();
+    check(run.is(State::FOLLOWING), "and the turn ends as any other");
+  }
+  {
+    Run run;
+    run.start();
+    run.send(EventKind::SPEECH_STARTED);
+    run.send(EventKind::SPEECH_STOPPED);
+    for (int round = 0; round < 11; round++) {
+      run.send(EventKind::TOOLS_STARTED, "a_tool {}");
+      run.send(EventKind::TOOLS_DONE);
+    }
+    run.send(EventKind::TOOLS_STARTED, "a_tool {}");
+    run.send(EventKind::TOOLS_DONE);
+    check(run.is(State::IDLE) && run.device.shown == "error", "calls made with no tools to call end the turn");
+  }
+  {
+    Run run;
+    run.start();
+    run.send(EventKind::SPEECH_STARTED);
+    run.send(EventKind::SPEECH_STOPPED);
+    for (int round = 0; round < 11; round++) {
+      run.send(EventKind::TOOLS_STARTED, "a_tool {}");
+      run.send(EventKind::TOOLS_DONE);
+    }
+    run.send(EventKind::ASSISTANT_TRANSCRIPT, "Done.");
+    run.talk.playback({true, false, run.device.now});
+    run.hear_it();
+    run.device.done.clear();
+    run.send(EventKind::SPEECH_STARTED);
+    run.send(EventKind::SPEECH_STOPPED);
+    run.device.done.clear();
+    run.send(EventKind::TOOLS_STARTED, "a_tool {}");
+    run.send(EventKind::TOOLS_DONE);
+    check(run.device.did({"continue_turn"}), "the next turn has its tools again");
   }
   {
     Run run;
