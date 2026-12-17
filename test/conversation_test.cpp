@@ -454,16 +454,16 @@ static void tool_calls() {
     run.start();
     run.send(EventKind::SPEECH_STARTED);
     run.send(EventKind::SPEECH_STOPPED);
-    for (int round = 0; round < 10; round++) {
+    for (int round = 0; round < 5; round++) {
       run.send(EventKind::TOOLS_STARTED, "a_tool {}");
       run.send(EventKind::TOOLS_DONE);
     }
-    check(run.is(State::THINKING), "ten rounds are allowed");
+    check(run.is(State::THINKING), "five rounds are allowed");
     run.device.done.clear();
     run.send(EventKind::TOOLS_STARTED, "a_tool {}");
     run.send(EventKind::TOOLS_DONE);
     check(run.is(State::THINKING) && run.device.did({"continue_turn_without_tools"}),
-          "after an eleventh the model is asked to answer without tools");
+          "after a sixth the model is asked to answer without tools");
     run.send(EventKind::ASSISTANT_TRANSCRIPT, "I could not find it.");
     run.talk.playback({true, false, run.device.now});
     check(run.is(State::SPEAKING), "and that answer is spoken");
@@ -475,7 +475,7 @@ static void tool_calls() {
     run.start();
     run.send(EventKind::SPEECH_STARTED);
     run.send(EventKind::SPEECH_STOPPED);
-    for (int round = 0; round < 11; round++) {
+    for (int round = 0; round < 6; round++) {
       run.send(EventKind::TOOLS_STARTED, "a_tool {}");
       run.send(EventKind::TOOLS_DONE);
     }
@@ -488,7 +488,7 @@ static void tool_calls() {
     run.start();
     run.send(EventKind::SPEECH_STARTED);
     run.send(EventKind::SPEECH_STOPPED);
-    for (int round = 0; round < 11; round++) {
+    for (int round = 0; round < 6; round++) {
       run.send(EventKind::TOOLS_STARTED, "a_tool {}");
       run.send(EventKind::TOOLS_DONE);
     }
