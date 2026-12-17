@@ -43,6 +43,7 @@ class ConversationHost {
   virtual void clear_input() = 0;  // drops what the server has heard and not taken
   virtual void commit_turn() = 0;  // ends the turn for the server and asks for the answer
   virtual void continue_turn() = 0;  // after tool calls: asks for the response that goes on with what they returned
+  virtual void continue_turn_without_tools() = 0;  // the same, and the model may call no tool in it
   virtual uint32_t quiet_ms() = 0;  // since the server was last heard from
   virtual bool reply_waiting() = 0;  // whether reply audio has arrived and is not yet played
 
@@ -137,6 +138,7 @@ class Conversation {
   bool unasked_{false};        // the turn began by itself, after a reply
   bool tools_pending_{false};  // tool calls are running
   uint32_t tool_rounds_{0};    // how often the turn went on after tool calls
+  bool tools_withheld_{false};  // the response after the last round was asked for with no tools to call
   uint32_t tools_done_ms_{0};  // when it last did; no audio before that is of the response asked for then
 
   // the connection's

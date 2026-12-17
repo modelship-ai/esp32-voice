@@ -50,6 +50,12 @@ void Client::continue_turn() {
   this->uplink_.queue_event(response_message());
 }
 
+void Client::continue_turn_without_tools() {
+  this->turns_.chain();
+  this->uplink_.queue_event(answer_now_message());
+  this->uplink_.queue_event(response_without_tools_message());
+}
+
 void Client::interrupt(uint32_t played_bytes, bool complete) {
   const std::string truncation = this->downlink_.truncate_after(played_bytes);
   this->turns_.advance();  // from here the response is no turn's, so the rest of it is dropped
