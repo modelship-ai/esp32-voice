@@ -39,6 +39,12 @@ std::string cancel_message();
 std::string commit_message();
 // Asks for the answer to a turn the device ended.
 std::string response_message();
+// The text of the user message answer_now_message adds: the API's own term, the same in any conversation's language.
+static constexpr const char *ANSWER_NOW = "{\"tool_choice\": \"none\"}";
+// Adds a user message ANSWER_NOW to the conversation. Sent before response_without_tools_message: a server that drops
+// the tools for tool_choice "none" leaves the earlier calls in the prompt, and a model whose prompt ends with their
+// results writes its next call as text.
+std::string answer_now_message();
 // Asks for a response in which the model may call no tool, tool_choice "none".
 std::string response_without_tools_message();
 // Tells the server that only the first audio_end_ms of a spoken message was heard.

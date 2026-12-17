@@ -215,6 +215,10 @@ static void answers_without_tools() {
   const std::string without = response_without_tools_message();
   assert(without.find("\"type\":\"response.create\"") != std::string::npos);
   assert(without.find("\"response\":{\"tool_choice\":\"none\"}") != std::string::npos);
+  const std::string answer_now = answer_now_message();
+  assert(answer_now.find("\"type\":\"conversation.item.create\"") != std::string::npos);
+  assert(answer_now.find("\"item\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\","
+                         "\"text\":\"{\\\"tool_choice\\\": \\\"none\\\"}\"}]}") != std::string::npos);
 }
 
 static void audio_and_truncation() {

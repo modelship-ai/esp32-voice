@@ -153,6 +153,12 @@ std::string commit_message() { return device_event("input_audio_buffer.commit").
 
 std::string response_message() { return device_event("response.create").json(); }
 
+std::string answer_now_message() {
+  const std::string content = "[" + Object().text("type", "input_text").text("text", ANSWER_NOW).json() + "]";
+  const std::string item = Object().text("type", "message").text("role", "user").value("content", content).json();
+  return device_event("conversation.item.create").value("item", item).json();
+}
+
 std::string response_without_tools_message() {
   return device_event("response.create").value("response", Object().text("tool_choice", "none").json()).json();
 }

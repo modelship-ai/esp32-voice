@@ -52,6 +52,7 @@ void Client::continue_turn() {
 
 void Client::continue_turn_without_tools() {
   this->turns_.chain();
+  this->uplink_.queue_event(answer_now_message());
   this->uplink_.queue_event(response_without_tools_message());
 }
 
