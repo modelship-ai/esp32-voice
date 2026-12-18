@@ -84,12 +84,18 @@ void turn_fields(PageWriter &out, const Settings &settings) {
   select_input(out, "eagerness", "Eagerness", EAGERNESSES, std::size(EAGERNESSES), settings.eagerness);
   hint(out, "How long it waits when you sound unfinished.");
   out.raw("</div><div class=paused>");
+  // the placeholders are the server's defaults, modelship's and OpenAI's alike, which an empty field leaves in place
   input(out, "silence_duration_ms", "Length of the pause, in ms", number(settings.silence_duration_ms),
-        "class=m inputmode=numeric", "100 to 10000. Empty: the server's default.");
-  input(out, "vad_threshold", "Speech threshold", threshold, "class=m inputmode=decimal",
-        "0.05 to 1. Higher ignores more noise.");
+        "class=m inputmode=numeric placeholder=500",
+        "100 to 10000. Shorter answers sooner but may cut you off mid-sentence; longer suits slow speakers. "
+        "Empty: the server's default, 500.");
+  input(out, "vad_threshold", "Speech threshold", threshold, "class=m inputmode=decimal placeholder=0.5",
+        "0.05 to 1. Raise it if noise or a TV starts turns; lower it if quiet speech is missed. "
+        "Empty: the server's default, 0.5.");
   input(out, "prefix_padding_ms", "Audio kept before speech, in ms", number(settings.prefix_padding_ms),
-        "class=m inputmode=numeric", "1 to 5000");
+        "class=m inputmode=numeric placeholder=300",
+        "1 to 5000. Audio kept from before your speech was heard: raise it if your first word is cut off. "
+        "Empty: the server's default, 300.");
   out.raw("</div></fieldset>");
 }
 

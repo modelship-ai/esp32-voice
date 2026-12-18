@@ -22,7 +22,7 @@ class ListingGate {
 
   // How long after session.created a listing may still be announced; the server sends it right after.
   static constexpr uint32_t ANNOUNCE_MS = 250;
-  // How long after the connection was asked for the audio is held at most: the microphone's buffer holds 4 s.
+  // How long after the connection was asked for the audio is held at most: the microphone's buffer holds 18 s.
   static constexpr uint32_t GIVE_UP_MS = 3000;
 
   // Sending task: a connection was asked for.

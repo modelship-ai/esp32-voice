@@ -229,6 +229,10 @@ int main() {
   check(has(turns, "<div class=judged><label for=eagerness>") && has(turns, "<div class=paused><label for=silence_duration_ms>") &&
             has(turns, "[value=semantic_vad]:checked)) .judged") && has(turns, "[value=server_vad]:checked)) .paused"),
         "each way of ending a turn has its own fields, which the style shows for it alone");
+  check(has(turns, "placeholder=500") && has(turns, "placeholder=0.5") && has(turns, "placeholder=300") &&
+            has(turns, "Empty: the server's default, 500.") && has(turns, "Empty: the server's default, 0.5.") &&
+            has(turns, "Empty: the server's default, 300."),
+        "the turn fields show the server's defaults");
   size_t last = 0;
   bool in_order = true;
   for (const char *card : {"Server", "Wake word", "Conversation", "Taking turns"}) {
