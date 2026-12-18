@@ -94,7 +94,8 @@ void turn_fields(PageWriter &out, const Settings &settings) {
         "Empty: the server's default, 0.5.");
   input(out, "prefix_padding_ms", "Audio kept before speech, in ms", number(settings.prefix_padding_ms),
         "class=m inputmode=numeric placeholder=300",
-        "1 to 5000. Keeps the start of your first word. Empty: the server's default, 300.");
+        "1 to 5000. Audio kept from before your speech was heard: raise it if your first word is cut off. "
+        "Empty: the server's default, 300.");
   out.raw("</div></fieldset>");
 }
 

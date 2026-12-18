@@ -14,8 +14,9 @@ namespace realtime {
 
 static const char *const TAG = "realtime.uplink";
 
-// covers connecting, and a send stalled for up to Connection's SEND_MS, so the turn's audio arrives late, not cut
-static constexpr uint32_t MIC_RING_SECONDS = 12;
+// covers connecting (the owner waits up to 7 s) followed by a send stalled for up to Connection's SEND_MS (10 s), so
+// the turn's audio arrives late, not cut
+static constexpr uint32_t MIC_RING_SECONDS = 18;
 static constexpr uint32_t CHUNKS_PER_SECOND = 25;  // 40 ms of audio per event
 static constexpr size_t PCM_SAMPLES = REPLY_RATE / CHUNKS_PER_SECOND + 64;
 static constexpr size_t EVENT_BYTES = 192;         // the longest event queued, a truncation
