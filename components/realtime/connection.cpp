@@ -13,6 +13,9 @@ namespace realtime {
 static const char *const TAG = "realtime.connection";
 
 static constexpr size_t MESSAGE_BYTES = 256 * 1024;  // the largest server event taken
+// A send that can't finish in this long drops the connection: the library aborts it. lwIP resends a lost packet
+// after 1.5 s at first, so a shorter wait drops connections TCP would have recovered.
+static constexpr uint32_t SEND_MS = 10000;
 
 static uint32_t now_ms() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
 
@@ -59,7 +62,7 @@ void Connection::close() {
 bool Connection::send(const char *text, size_t len) {
   if (this->ws_ == nullptr)
     return false;
-  return esp_websocket_client_send_text(this->ws_, text, len, pdMS_TO_TICKS(1000)) == static_cast<int>(len);
+  return esp_websocket_client_send_text(this->ws_, text, len, pdMS_TO_TICKS(SEND_MS)) == static_cast<int>(len);
 }
 
 uint32_t Connection::quiet_ms() const { return now_ms() - this->heard_at_ms_.load(); }
